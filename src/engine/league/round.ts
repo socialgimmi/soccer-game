@@ -5,7 +5,11 @@
  * These functions MUTATE the state they receive. The store works on a copy.
  */
 
-import { FATIGUE, LEAGUE, MATCH } from '../config';
+import { FATIGUE, LEAGUE, MATCH, TRAINING } from '../config';
+import { processRoundFinances } from '../finance/finance';
+import { cpuMarketDay } from '../market/cpu';
+import { trainAcademies } from '../youth/academy';
+import { computeStandings } from './standings';
 import { matchTactics, sideFromTactics } from '../match/prepare';
 import { simulateMatch } from '../match/simulate';
 import { Rng } from '../rng';
@@ -182,7 +186,21 @@ export function playRound(state: GameState): number | null {
   // 4. Rest until the next round.
   recover(state);
 
+  // 5. Money: gate receipts for home teams, merchandising, TV, wages, costs.
+  const table = computeStandings(state.teams, state.fixtures, LEAGUE.competitionId, state.meta.season);
+  processRoundFinances(state, new Set(fixtures.map((f) => f.homeId)), table);
+
+  // 6. Academy training sessions.
+  const rounds = totalRounds(state);
+  if (round % TRAINING.everyRounds === 0) {
+    trainAcademies(state, Rng.fromSeed(`${state.meta.seed}:training:${state.meta.season}:${round}`), Math.max(1, Math.floor(rounds / TRAINING.everyRounds)));
+  }
+
   if (nextRound(state) === null) state.meta.phase = 'seasonOver';
+
+  // 7. Transfer market day (only while a window is open; offers expire otherwise).
+  state.meta.marketDay++;
+  cpuMarketDay(state, Rng.fromSeed(`${state.meta.seed}:market:${state.meta.season}:${state.meta.marketDay}`));
   return round;
 }
 

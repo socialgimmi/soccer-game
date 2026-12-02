@@ -84,6 +84,20 @@ export interface RatingSnapshot {
   teamId: number | null;
 }
 
+/** First team or youth academy ("Primavera"). */
+export type SquadType = 'senior' | 'youth';
+
+/** Training emphasis for youth players. */
+export type TrainingFocus = 'bilanciato' | 'tecnica' | 'tiro' | 'difesa' | 'fisico' | 'portiere';
+export const TRAINING_FOCUSES: readonly TrainingFocus[] = ['bilanciato', 'tecnica', 'tiro', 'difesa', 'fisico', 'portiere'];
+
+export interface Loan {
+  /** Club that owns the player and gets him back at the end of the loan. */
+  fromTeamId: number;
+  /** Last season of the loan (he returns when it ends). */
+  untilSeason: number;
+}
+
 export interface Player {
   id: number;
   firstName: string;
@@ -113,6 +127,14 @@ export interface Player {
   retiredSeason?: number;
   /** Season in which the player entered the game world (youth intake etc.). */
   joinedSeason: number;
+  /** First team or youth academy. */
+  squad: SquadType;
+  /** Put on the transfer list by his club (cheaper, attracts offers). */
+  transferListed?: boolean;
+  /** Set while the player is on loan at `teamId`. */
+  loan?: Loan | null;
+  /** Youth players: training emphasis. */
+  trainingFocus?: TrainingFocus;
 }
 
 // ---------------------------------------------------------------------------
@@ -134,12 +156,45 @@ export interface Tactics {
   autoLineup: boolean;
 }
 
-export interface TeamFinances {
-  /** Money available for transfers. */
-  transferBudget: number;
-  /** Maximum total of yearly salaries. */
-  wageBudget: number;
+/** Income and expenses of one season, all positive numbers. */
+export interface Ledger {
+  tickets: number;
+  merch: number;
+  tv: number;
+  prizes: number;
+  transfersIn: number;
+  wages: number;
+  maintenance: number;
+  youth: number;
+  investments: number;
+  transfersOut: number;
+  homeGames: number;
+  /** Total spectators of the home games. */
+  attendance: number;
 }
+
+export interface TeamFinances {
+  /** Cash in hand: transfers are paid from here, income and wages flow in and out. */
+  cash: number;
+  /** Maximum total of yearly salaries allowed by the board. */
+  wageBudget: number;
+  /** Supporter base: drives attendance and merchandising. */
+  fans: number;
+  stadiumCapacity: number;
+  /** Expansion under construction: extra seats available from `readySeason`. */
+  stadiumExpansion: { seats: number; readySeason: number } | null;
+  /** Average ticket price. */
+  ticketPrice: number;
+  /** Merchandising (club shops, online store): level 1-5. */
+  merchLevel: number;
+  /** Youth academy facilities: level 1-5. */
+  youthLevel: number;
+  ledger: Ledger;
+  lastLedger: Ledger | null;
+}
+
+/** Crest layout, drawn with the club colours. */
+export type CrestPattern = 'plain' | 'stripes' | 'halves' | 'hoops' | 'sash' | 'cross';
 
 export interface Team {
   id: number;
@@ -151,6 +206,9 @@ export interface Team {
   leagueId: string;
   /** 0-100: drives budget and, for CPU teams, ambitions. */
   reputation: number;
+  /** 1 = top club ... 4 = small club (used for generation and flavour). */
+  tier: number;
+  crest: CrestPattern;
   finances: TeamFinances;
   tactics: Tactics;
 }
@@ -292,11 +350,42 @@ export interface TransferRecord {
   fromTeamId: number | null;
   toTeamId: number | null;
   fee: number;
+  /** A loan (toTeamId borrows the player from fromTeamId), or its end. */
+  loan?: 'start' | 'end';
+}
+
+export type OfferKind = 'transfer' | 'loan';
+export type OfferStatus = 'pending' | 'countered' | 'accepted' | 'rejected' | 'expired' | 'withdrawn';
+
+/**
+ * A transfer negotiation. `buyerId` wants `playerId`, owned by `sellerId`.
+ * Offers involving the user (as buyer or seller) are kept for the inbox;
+ * CPU-to-CPU deals are concluded immediately and not stored here.
+ */
+export interface TransferOffer {
+  id: number;
+  season: number;
+  kind: OfferKind;
+  playerId: number;
+  buyerId: number;
+  sellerId: number;
+  fee: number;
+  /** Yearly salary offered to the player (transfers). */
+  salary: number;
+  status: OfferStatus;
+  /** Price asked back by the other side. */
+  counterFee?: number;
+  /** A CPU club offering one of its players to the user. */
+  proposal?: boolean;
+  /** Market "day" counter when it was made; pending offers expire after a few. */
+  day: number;
+  /** Short explanation shown in the inbox (why rejected, etc.). */
+  note?: string;
 }
 
 export type SeasonPhase = 'regular' | 'seasonOver' | 'offseason';
 
-export type NewsKind = 'award' | 'retirement' | 'transfer' | 'contract' | 'youth' | 'progression' | 'info';
+export type NewsKind = 'award' | 'retirement' | 'transfer' | 'contract' | 'youth' | 'progression' | 'info' | 'finance' | 'offer';
 
 /** A line of the club news feed (end of season summary, market moves...). */
 export interface NewsItem {
@@ -318,6 +407,8 @@ export interface GameMeta {
   seed: string;
   season: number;
   phase: SeasonPhase;
+  /** Market days elapsed (rounds in the season, market days in the off-season). */
+  marketDay: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -335,4 +426,8 @@ export interface GameState {
   history: SeasonSummary[];
   transfers: TransferRecord[];
   news: NewsItem[];
+  offers: TransferOffer[];
+  nextOfferId: number;
+  /** Players the user is following. */
+  shortlist: number[];
 }

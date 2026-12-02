@@ -1,7 +1,9 @@
 import { LEAGUE } from '../../engine/config';
 import { computeStandings } from '../../engine/league/standings';
 import { useGame } from '../../store/gameStore';
+import { PageHead } from '../components/Page';
 import { StandingsTable } from '../components/StandingsTable';
+import { seasonLabel } from '../format';
 
 export function Standings() {
   const game = useGame();
@@ -13,12 +15,11 @@ export function Standings() {
   const season = useLast ? last.season : game.meta.season;
   return (
     <>
-      <h1>
-        Classifica {LEAGUE.name} {season}/{String(season + 1).slice(2)}
-        {useLast && <span className="muted small"> (finale)</span>}
-      </h1>
-      <StandingsTable game={game} table={table} />
-      <p className="muted small">A parità di punti: differenza reti, gol fatti, vittorie.</p>
+      <PageHead eyebrow={LEAGUE.name} title={`Classifica ${seasonLabel(season)}${useLast ? ' (finale)' : ''}`} />
+      <div className="card flush">
+        <StandingsTable game={game} table={table} />
+      </div>
+      <p className="muted small">In verde le prime quattro, in rosso le ultime tre. A parità di punti: differenza reti, gol fatti, vittorie.</p>
     </>
   );
 }

@@ -1,10 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GENERATION, TRANSFERS } from '../engine/config';
 import { generatePlayer } from '../engine/generator/player';
-import { createGame, squadOf } from '../engine/league/game';
+import { createGame, SAVE_VERSION, squadOf } from '../engine/league/game';
 import { playToEnd } from '../engine/league/round';
 import { expiringPlayers, offerRenewal, payroll, renewalAsk } from '../engine/market/contracts';
-import { askingPrice, buyPlayer, checkPurchase, releasePlayer, salePrice, sellPlayer } from '../engine/market/transfers';
 import { developPlayer, expectedChange } from '../engine/progression/develop';
 import { ageOf, playerOvr } from '../engine/ratings';
 import { Rng } from '../engine/rng';
@@ -58,67 +57,6 @@ describe('progression', () => {
     a.forEach((p) => developPlayer(p, 21, ra));
     b.forEach((p) => developPlayer(p, 21, rb));
     expect(a).toEqual(b);
-  });
-});
-
-describe('market', () => {
-  it('buys a player within budget and moves money', () => {
-    const g = newGame('mercato');
-    const user = g.teams[0];
-    user.finances.transferBudget = 100_000_000;
-    user.finances.wageBudget = 100_000_000;
-    const target = squadOf(g, 1).filter((p) => p.role === 'CEN').sort((a, b) => playerOvr(b) - playerOvr(a))[0];
-    const fee = askingPrice(target);
-    const sellerBudget = g.teams[1].finances.transferBudget;
-    const res = buyPlayer(g, 0, target.id);
-    expect(res.ok).toBe(true);
-    expect(target.teamId).toBe(0);
-    expect(user.finances.transferBudget).toBe(100_000_000 - fee);
-    expect(g.teams[1].finances.transferBudget).toBe(sellerBudget + fee);
-    expect(g.teams[1].tactics.lineup).not.toContain(target.id);
-    expect(g.transfers.at(-1)).toMatchObject({ playerId: target.id, fromTeamId: 1, toTeamId: 0, fee });
-    expect(target.contract.expiresSeason).toBeGreaterThan(g.meta.season);
-  });
-
-  it('refuses purchases beyond the budgets', () => {
-    const g = newGame('mercato2');
-    const target = squadOf(g, 1).sort((a, b) => b.value - a.value)[0];
-    g.teams[0].finances.transferBudget = askingPrice(target) - 1;
-    expect(checkPurchase(g, 0, target)).toMatchObject({ ok: false });
-    g.teams[0].finances.transferBudget = 1e9;
-    g.teams[0].finances.wageBudget = payroll(g, 0);
-    expect(checkPurchase(g, 0, target)).toMatchObject({ ok: false, reason: 'Monte ingaggi insufficiente.' });
-  });
-
-  it('signs free agents without a fee', () => {
-    const g = newGame('svincolati');
-    g.teams[0].finances.wageBudget = 1e9;
-    const fa = Object.values(g.players).find((p) => p.teamId === null)!;
-    const budget = g.teams[0].finances.transferBudget;
-    expect(buyPlayer(g, 0, fa.id).ok).toBe(true);
-    expect(g.teams[0].finances.transferBudget).toBe(budget);
-  });
-
-  it('sells at market value to an interested club', () => {
-    const g = newGame('vendita');
-    const p = squadOf(g, 0).filter((x) => x.role !== 'POR').sort((a, b) => playerOvr(b) - playerOvr(a))[0];
-    const price = salePrice(p);
-    const budget = g.teams[0].finances.transferBudget;
-    const res = sellPlayer(g, p.id);
-    expect(res.ok).toBe(true);
-    expect(p.teamId).not.toBe(0);
-    expect(g.teams[0].finances.transferBudget).toBe(budget + price);
-  });
-
-  it('keeps a minimum squad and goalkeepers', () => {
-    const g = newGame('minimi');
-    const gks = squadOf(g, 0).filter((p) => p.role === 'POR');
-    expect(releasePlayer(g, gks[0].id).ok).toBe(true);
-    expect(releasePlayer(g, gks[1].id).ok).toBe(false);
-    let squad = squadOf(g, 0).filter((p) => p.role !== 'POR');
-    while (squadOf(g, 0).length > TRANSFERS.userMinRoster) releasePlayer(g, squad.pop()!.id);
-    squad = squadOf(g, 0).filter((p) => p.role !== 'POR');
-    expect(releasePlayer(g, squad[0].id).ok).toBe(false);
   });
 });
 
@@ -286,7 +224,7 @@ describe('save files', () => {
     g.meta.version = 1;
     const back = parseSave(JSON.stringify(g));
     expect(back.news).toEqual([]);
-    expect(back.meta.version).toBe(2);
+    expect(back.meta.version).toBe(SAVE_VERSION);
   });
 
   it('rejects invalid files', () => {

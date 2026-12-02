@@ -43,7 +43,16 @@ export interface BusyState {
   progress?: number;
 }
 
+export interface Toast {
+  text: string;
+  kind: 'ok' | 'err';
+  id: number;
+}
+
 interface GameStore {
+  toast: Toast | null;
+  /** Shows a short message at the bottom of the screen. */
+  notify(text: string, kind?: 'ok' | 'err'): void;
   /**
    * The current game. The engine mutates it in place; `rev` is bumped after
    * every change so components re-render (cheaper than cloning megabytes).
@@ -76,6 +85,14 @@ interface GameStore {
 }
 
 export const useGameStore = create<GameStore>((set, get) => ({
+  toast: null,
+  notify(text, kind = 'ok') {
+    const id = Date.now();
+    set({ toast: { text, kind, id } });
+    setTimeout(() => {
+      if (get().toast?.id === id) set({ toast: null });
+    }, 4500);
+  },
   game: null,
   rev: 0,
   busy: null,

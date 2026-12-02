@@ -1,0 +1,24 @@
+import { GENERATION, YOUTH } from '../config';
+import { generatePlayer } from '../generator/player';
+import type { Rng } from '../rng';
+import { ROLES, type Player, type Role } from '../types';
+
+/** Creates one academy player for a club of the given level and academy level. */
+export function makeYouthPlayer(
+  rng: Rng,
+  opts: { id: number; teamId: number | null; level: number; youthLevel: number; season: number; role?: Role },
+): Player {
+  const age = rng.int(YOUTH.ageMin, YOUTH.ageMax);
+  const role = opts.role ?? rng.weighted(ROLES, (r) => GENERATION.rosterTemplate[r]);
+  const bonus = opts.youthLevel - 1;
+  return generatePlayer(rng, {
+    id: opts.id,
+    role,
+    age,
+    targetOvr: opts.level - YOUTH.ovrGap + bonus * YOUTH.levelOvrBonus + rng.normal(0, YOUTH.ovrSd) - (YOUTH.ageMax - age) * 2,
+    season: opts.season,
+    teamId: opts.teamId,
+    squad: 'youth',
+    potentialBonus: bonus * YOUTH.levelPotentialBonus,
+  });
+}

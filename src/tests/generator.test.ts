@@ -9,7 +9,7 @@ import { ATTRIBUTE_KEYS, ROLES, type Player } from '../engine/types';
 
 const world = generateWorld('test-seed');
 const all = Object.values(world.players);
-const squadOf = (teamId: number): Player[] => all.filter((p) => p.teamId === teamId);
+const squadOf = (teamId: number): Player[] => all.filter((p) => p.teamId === teamId && p.squad === 'senior');
 
 describe('generateWorld', () => {
   it('is deterministic for the same seed', () => {
@@ -21,7 +21,27 @@ describe('generateWorld', () => {
 
   it('changes with a different seed', () => {
     const other = generateWorld('another-seed');
-    expect(other.teams.map((t) => t.name)).not.toEqual(world.teams.map((t) => t.name));
+    expect(Object.values(other.players).slice(0, 20).map((p) => p.lastName)).not.toEqual(all.slice(0, 20).map((p) => p.lastName));
+  });
+
+  it('uses the 20 clubs with tiers: big clubs are stronger and richer', () => {
+    const strength = (teamId: number) => squadOf(teamId).map(playerOvr).sort((a, b) => b - a).slice(0, 11).reduce((a, b) => a + b, 0) / 11;
+    const avgBy = (tier: number, f: (id: number) => number) => {
+      const ts = world.teams.filter((t) => t.tier === tier);
+      return ts.reduce((s, t) => s + f(t.id), 0) / ts.length;
+    };
+    expect(avgBy(1, strength)).toBeGreaterThan(avgBy(2, strength));
+    expect(avgBy(2, strength)).toBeGreaterThan(avgBy(4, strength));
+    expect(avgBy(1, (id) => world.teams[id].finances.fans)).toBeGreaterThan(avgBy(4, (id) => world.teams[id].finances.fans) * 2);
+    expect(world.teams.map((t) => t.city)).toContain('Milano');
+  });
+
+  it('gives every club a youth academy', () => {
+    for (const t of world.teams) {
+      const academy = all.filter((p) => p.teamId === t.id && p.squad === 'youth');
+      expect(academy.length).toBeGreaterThanOrEqual(5);
+      for (const p of academy) expect(ageOf(p, world.season)).toBeLessThanOrEqual(17);
+    }
   });
 
   it('creates 20 teams with unique names and abbreviations', () => {
@@ -42,7 +62,8 @@ describe('generateWorld', () => {
       expect(byRole.CEN).toBeGreaterThanOrEqual(5);
       expect(byRole.ATT).toBeGreaterThanOrEqual(3);
       expect(t.tactics.lineup).toHaveLength(11);
-      expect(t.finances.transferBudget).toBeGreaterThan(0);
+      expect(t.finances.cash).toBeGreaterThan(0);
+      expect(t.finances.stadiumCapacity).toBeGreaterThanOrEqual(12_000);
       const payroll = squad.reduce((s, p) => s + p.contract.salary, 0);
       expect(t.finances.wageBudget).toBeGreaterThanOrEqual(payroll);
     }
@@ -61,7 +82,7 @@ describe('generateWorld', () => {
   it('keeps every player within valid ranges', () => {
     for (const p of all) {
       const age = ageOf(p, world.season);
-      expect(age).toBeGreaterThanOrEqual(16);
+      expect(age).toBeGreaterThanOrEqual(15);
       expect(age).toBeLessThanOrEqual(38);
       for (const k of ATTRIBUTE_KEYS) {
         expect(Number.isInteger(p.attrs[k])).toBe(true);
@@ -93,8 +114,8 @@ describe('generateWorld', () => {
 
   it('mostly uses the home region', () => {
     const home = all.filter((p) => p.regionId === LEAGUE.homeRegionId).length / all.length;
-    expect(home).toBeGreaterThan(0.5);
-    expect(home).toBeLessThan(0.75);
+    expect(home).toBeGreaterThan(0.45);
+    expect(home).toBeLessThan(0.7);
   });
 
   it('gives young players more room to grow than veterans', () => {

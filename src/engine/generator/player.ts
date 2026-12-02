@@ -14,6 +14,10 @@ export interface PlayerSpec {
   teamId: number | null;
   /** Force a region; otherwise picked from the league's mix. */
   regionId?: string;
+  /** First team (default) or youth academy. */
+  squad?: 'senior' | 'youth';
+  /** Extra potential (youth academy quality). */
+  potentialBonus?: number;
 }
 
 /**
@@ -53,7 +57,7 @@ export function generatePlayer(rng: Rng, spec: PlayerSpec): Player {
   const targetOvr = Math.max(25, Math.min(92, Math.round(spec.targetOvr)));
   const attrs = generateAttributes(rng, spec.role, targetOvr);
   const ovr = computeOvr(attrs, spec.role);
-  const potential = generatePotential(rng, ovr, spec.age);
+  const potential = Math.min(95, generatePotential(rng, ovr, spec.age) + Math.round(spec.potentialBonus ?? 0));
   const contractYears = spec.age <= 19 ? rng.int(2, 4) : rng.int(1, GENERATION.maxContractYears);
 
   return {
@@ -79,6 +83,7 @@ export function generatePlayer(rng: Rng, spec: PlayerSpec): Player {
     history: [],
     retired: false,
     joinedSeason: spec.season,
+    squad: spec.squad ?? 'senior',
   };
 }
 

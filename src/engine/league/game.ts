@@ -5,7 +5,7 @@ import { Rng } from '../rng';
 import type { GameState, Player } from '../types';
 import { buildFixtures, doubleRoundRobin } from './schedule';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export interface NewGameOptions {
   seed: string;
@@ -17,8 +17,19 @@ export interface NewGameOptions {
   now: number;
 }
 
+/** First-team squad (including players on loan at the club). */
 export function squadOf(state: Pick<GameState, 'players'>, teamId: number): Player[] {
-  return Object.values(state.players).filter((p) => p.teamId === teamId && !p.retired);
+  return Object.values(state.players).filter((p) => p.teamId === teamId && !p.retired && p.squad !== 'youth');
+}
+
+/** Youth academy of a club. */
+export function youthOf(state: Pick<GameState, 'players'>, teamId: number): Player[] {
+  return Object.values(state.players).filter((p) => p.teamId === teamId && !p.retired && p.squad === 'youth');
+}
+
+/** Players owned by a club and currently on loan elsewhere. */
+export function loanedOut(state: Pick<GameState, 'players'>, teamId: number): Player[] {
+  return Object.values(state.players).filter((p) => !p.retired && p.loan?.fromTeamId === teamId);
 }
 
 /**
@@ -49,6 +60,7 @@ export function createGame(opts: NewGameOptions): GameState {
       seed: opts.seed,
       season: world.season,
       phase: 'regular',
+      marketDay: 0,
       createdAt: opts.now,
       updatedAt: opts.now,
     },
@@ -62,6 +74,9 @@ export function createGame(opts: NewGameOptions): GameState {
     history: [],
     transfers: [],
     news: [],
+    offers: [],
+    nextOfferId: 1,
+    shortlist: [],
   };
   // Every team starts with a sensible lineup (CPU teams also pick a formation).
   for (const team of state.teams) {

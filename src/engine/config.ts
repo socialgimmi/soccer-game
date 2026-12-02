@@ -18,13 +18,13 @@ export const LEAGUE = {
   numTeams: 20,
   /** Id and display name of the (only) league competition. */
   competitionId: 'lega',
-  name: 'Lega Valmorese',
+  name: 'Campionato Nazionale',
   /** First season of a new game. */
   startSeason: 2027,
   /** Region of the league: most players are born there. */
-  homeRegionId: 'valmora',
-  /** Share of players born in the home region. */
-  homeRegionShare: 0.62,
+  homeRegionId: 'it',
+  /** Share of players born in the home country. */
+  homeRegionShare: 0.55,
 };
 
 export const GENERATION = {
@@ -67,7 +67,7 @@ export const GENERATION = {
    * Extra potential (OVR points) for each year a player is younger than
    * `peakAge`, on average; actual growth is random around it.
    */
-  potentialPerYear: 1.5,
+  potentialPerYear: 1.3,
   potentialSd: 5,
   /** Contracts last between 1 and this many seasons. */
   maxContractYears: 5,
@@ -78,6 +78,15 @@ export const GENERATION = {
   /** Reputation (0-100) of the weakest and strongest team. */
   reputationMin: 40,
   reputationMax: 92,
+  /**
+   * Club tiers (see generator/team.ts): position of the team between
+   * teamStrengthMin (0) and teamStrengthMax (1), and its reputation.
+   */
+  tierStrength: { 1: 0.92, 2: 0.66, 3: 0.4, 4: 0.12 } as Record<number, number>,
+  tierReputation: { 1: 90, 2: 78, 3: 64, 4: 52 } as Record<number, number>,
+  /** Random spread around the tier values (strength fraction, reputation points). */
+  tierStrengthSd: 0.07,
+  tierReputationSd: 3,
 };
 
 // ---------------------------------------------------------------------------
@@ -129,15 +138,11 @@ export const ECONOMY = {
   valuePotentialPerPoint: 0.06,
   minValue: 25_000,
   /** Yearly salary of a 60-OVR player. */
-  salaryAt60: 90_000,
+  salaryAt60: 270_000,
   salaryGrowthPerPoint: 0.13,
-  minSalary: 30_000,
+  minSalary: 60_000,
   /** Older players ask for a bit more relative to their level. */
   salaryVeteranBonus: 0.15,
-  /** Transfer budget of a team = this × reputation² (reputation 0-100). */
-  transferBudgetPerRep2: 2_500,
-  /** Wage budget = current payroll × this factor. */
-  wageBudgetHeadroom: 1.12,
 };
 
 // ---------------------------------------------------------------------------
@@ -216,7 +221,7 @@ export const MATCH = {
    * Base probability that a team creates a shot in one minute, for equal
    * teams with 50% possession (~0.14 = 12.6 shots per 90').
    */
-  baseShotPerMinute: 0.123,
+  baseShotPerMinute: 0.125,
   /** How much possession share affects shot creation (0 = not at all). */
   possessionWeight: 0.6,
   /**
@@ -230,7 +235,7 @@ export const MATCH = {
   /** Multiplier on home chances and its inverse on away chances. */
   homeAdvantage: 1.07,
   /** Trailing teams push: chance multiplier per goal of deficit (2nd half). */
-  trailingPush: 0.03,
+  trailingPush: 0.015,
 
   // --- Shots ----------------------------------------------------------------
   /** Share of chances that become a penalty. */
@@ -327,7 +332,7 @@ export const PROGRESSION = {
   /** Average yearly change after the peak, by age (upper bound inclusive). */
   decline: [
     { maxAge: 28, delta: 0 },
-    { maxAge: 29, delta: -0.5 },
+    { maxAge: 29, delta: -0.7 },
     { maxAge: 30, delta: -1.1 },
     { maxAge: 31, delta: -1.7 },
     { maxAge: 32, delta: -2.3 },
@@ -370,22 +375,53 @@ export const RETIREMENT = {
 };
 
 export const YOUTH = {
-  /** New youth players per team per season: random in [min, max]. */
+  /** New academy players per team per season: random in [min, max], +1 at level 4-5. */
   perTeamMin: 2,
   perTeamMax: 3,
-  ageMin: 16,
-  ageMax: 18,
+  ageMin: 15,
+  ageMax: 17,
+  /** Academy players at world creation. */
+  initialSize: 7,
+  /** Maximum academy squad size (the weakest prospects are released). */
+  squadMax: 14,
+  /** Academy players reaching this age must join the first team or leave. */
+  graduationAge: 20,
   /**
    * Their OVR is around (level - gap), with this spread. The level mixes the
    * team's own level and the league average (weight below), so weak clubs
    * slowly catch up instead of sinking forever.
    */
   leagueLevelWeight: 0.5,
-  ovrGap: 17,
+  ovrGap: 20,
   ovrSd: 4,
+  /** Academy level effect on new players: OVR and potential per level above 1. */
+  levelOvrBonus: 1,
+  levelPotentialBonus: 1,
   /** Free agents kept available on the market after each off-season. */
   freeAgentPool: 30,
 };
+
+/** In-season training of academy players. */
+export const TRAINING = {
+  /** Academy players train (develop a little) every this many rounds. */
+  everyRounds: 4,
+  /** Growth multiplier by academy level (index = level). */
+  levelGrowth: [0, 0.85, 0.95, 1.05, 1.15, 1.25],
+  /** Attribute emphasis of each focus (others get `otherFactor`). */
+  focus: {
+    bilanciato: [],
+    tecnica: ['passing', 'dribbling'],
+    tiro: ['shooting', 'dribbling'],
+    difesa: ['defending', 'physical'],
+    fisico: ['pace', 'physical'],
+    portiere: ['diving', 'reflexes'],
+  } as Record<string, AttributeKey[]>,
+  focusFactor: 2,
+  otherFactor: 0.75,
+  /** Uncertainty (± OVR points) of scouted potential by the user's academy level (index = level). */
+  scoutError: [0, 8, 6, 5, 4, 3],
+};
+
 
 // ---------------------------------------------------------------------------
 // Contracts, transfers, finances
@@ -407,10 +443,6 @@ export const CONTRACTS = {
 };
 
 export const TRANSFERS = {
-  /** A club asks this multiple of the market value to sell a player. */
-  buyPremium: 1.15,
-  /** The user sells at this multiple of the market value. */
-  sellFactor: 1.0,
   /** New contracts after a transfer last this many seasons. */
   contractYears: 3,
   /** Roster limits for the user's team (CPU teams use GENERATION min/max). */
@@ -418,25 +450,146 @@ export const TRANSFERS = {
   userMinRoster: 18,
   /** Minimum goalkeepers every squad keeps. */
   minGoalkeepers: 2,
-  /** CPU off-season: transfer attempts per team, random in [0, max]. */
-  cpuMaxDeals: 3,
-  /** CPU teams only buy a player at least this much better than their starter. */
+  /** CPU teams only buy a player at least this much better than their weakest starter in the role. */
   cpuUpgradeMargin: 2,
 };
 
+/** Transfer market: windows, negotiations, CPU behaviour. */
+export const MARKET = {
+  /** The summer window stays open for the first rounds of the season. */
+  summerTailRounds: 2,
+  /** Winter window: open before playing these rounds (inclusive). */
+  winterFrom: 19,
+  winterTo: 21,
+  /** Market days in the off-season played automatically when the season ends. */
+  offseasonAutoDays: 3,
+  /** Pending offers expire after this many market days. */
+  offerLifetimeDays: 3,
+
+  // --- What a club asks for its players ------------------------------------
+  /** Multiplier on market value by the player's rank in his club (by OVR). */
+  importance: [
+    { maxRank: 5, factor: 1.6 },
+    { maxRank: 11, factor: 1.35 },
+    { maxRank: 18, factor: 1.1 },
+    { maxRank: 99, factor: 0.9 },
+  ],
+  listedDiscount: 0.85,
+  /** Contract ending this season: the club sells for less. */
+  expiringDiscount: 0.6,
+  /** Club with negative cash sells for less. */
+  brokeDiscount: 0.85,
+  /** A bid at least this share of the asking price gets a counter-offer instead of a refusal. */
+  counterThreshold: 0.75,
+  /** Players ask more to join a less prestigious club: +1% salary per reputation point of difference. */
+  reputationWageFactor: 0.01,
+
+  // --- CPU behaviour --------------------------------------------------------
+  /** Probability that a CPU club looks for a signing on a market day (in season / off-season). */
+  cpuActivitySeason: 0.45,
+  cpuActivityOffseason: 0.7,
+  /** CPU offers for user players: fee = value × random factor in this range. */
+  offerFeeMin: 0.95,
+  offerFeeMax: 1.3,
+  /** Most a CPU club pays (× market value) when answering a counter-offer. */
+  cpuMaxPayFactor: 1.4,
+  /** Probability per market day that a CPU club proposes one of its players to the user. */
+  proposalChance: 0.5,
+  /** Proposals are made at this share of the asking price. */
+  proposalDiscount: 0.95,
+  /** CPU clubs put on the transfer list players ranked below this in their squad (aged 24+). */
+  cpuListFromRank: 20,
+  /** Probability per market day of an opportunistic bid for one of the user's best players. */
+  opportunisticBidChance: 0.5,
+  /** CPU clubs never sell their best N players to another CPU club (protects weak teams). */
+  cpuProtectedTop: 6,
+  /** Extra interest in listed players (selection weight). */
+  listedInterest: 2,
+
+  // --- Loans ----------------------------------------------------------------
+  /** Loan fee = this share of the market value. */
+  loanFeeShare: 0.1,
+  /** CPU clubs lend only players ranked below this in their squad. */
+  loanMinRank: 14,
+
+  // --- Quick sale -------------------------------------------------------------
+  /** "Sell now" to the best interested club at this share of the market value. */
+  quickSaleFactor: 0.85,
+};
+
+
+/**
+ * Club economy. "Size" = (reputation / 100)³: a reputation-90 club has size
+ * 0.73, a reputation-50 club 0.125, so revenues follow the (steep) wage bills
+ * of big and small clubs. Season amounts are spread over the rounds.
+ */
 export const FINANCE = {
-  /** Share of the unspent transfer budget kept for the next season. */
-  budgetCarryOver: 0.6,
-  /** Season income added to the transfer budget: incomeBase + incomePerRep2 × reputation². */
-  incomeBase: 3_000_000,
-  incomePerRep2: 1_100,
+  // --- Supporters and stadium ------------------------------------------------
+  /** Supporter base = fansBase + fansPerSize × size. */
+  fansBase: 30_000,
+  fansPerSize: 600_000,
+  /** Share of the supporter base that wants a ticket for a home game (at reference price, average form). */
+  attendanceShare: 0.075,
+  /** Initial stadium capacity = demand × this (big clubs often sell out). */
+  initialCapacityRatio: 0.95,
+  minCapacity: 12_000,
+  maxCapacity: 80_000,
+  /** Reference ticket price = base + perRep × reputation. */
+  ticketPriceBase: 16,
+  ticketPricePerRep: 0.26,
+  /** Demand changes with (reference / price)^elasticity. */
+  priceElasticity: 1.3,
+  minTicketPrice: 5,
+  maxTicketPrice: 150,
+  /** Recent form (last 5 results) changes attendance and merchandising by up to ±this. */
+  formEffect: 0.15,
+
+  // --- Other income (per season) ---------------------------------------------
+  /** TV rights and sponsors = tvBase + tvPerSize × size. */
+  tvBase: 1_000_000,
+  tvPerSize: 34_000_000,
+  /** Merchandising = supporters × merchPerFan × (1 + merchLevelBonus × (level - 1)). */
+  merchPerFan: 6,
+  merchLevelBonus: 0.3,
+
+  // --- Costs (per season) ----------------------------------------------------
+  /** Stadium upkeep per seat. */
+  maintenancePerSeat: 45,
+  /** Youth academy running cost by level (index = level). */
+  youthCost: [0, 600_000, 1_200_000, 2_000_000, 3_200_000, 4_800_000],
+
+  // --- Investments -------------------------------------------------------------
+  /** Seats added by one expansion, cost per seat; ready at the start of the next season. */
+  expansionSeats: 5_000,
+  seatCost: 1_600,
+  /** Cost to reach each merchandising level (index = target level). */
+  merchUpgradeCost: [0, 0, 2_500_000, 5_000_000, 9_000_000, 14_000_000],
+  /** Cost to reach each youth academy level (index = target level). */
+  youthUpgradeCost: [0, 0, 3_000_000, 6_000_000, 10_000_000, 16_000_000],
+
+  // --- End of season -----------------------------------------------------------
   /** Prize money: champion gets the first value, last place the last (linear). */
-  prizeFirst: 8_000_000,
-  prizeLast: 500_000,
-  /** Wage budget never drops below payroll × this after the season. */
-  wageBudgetHeadroom: 1.08,
-  /** Wage budget also grows with reputation: at least this × reputation². */
-  wageBudgetPerRep2: 1_900,
+  prizeFirst: 12_000_000,
+  prizeLast: 1_000_000,
   /** Reputation change per table position above/below the expected one. */
   reputationPerPosition: 0.6,
+  /** Each season reputation moves this share of the way back to the club's tier value. */
+  reputationRegression: 0.12,
+  /** Supporters grow/shrink by this share per position above/below expectations. */
+  fanGrowthPerPosition: 0.01,
+  championFanBonus: 0.05,
+  /** The board allows yearly wages up to this share of the expected revenue. */
+  wageBudgetShare: 0.95,
+  /** Rich clubs may also spend this share of their cash on wages each season. */
+  cashToWages: 0.15,
+  /** CPU clubs over the wage budget by more than this factor release players. */
+  cpuWageTolerance: 1.2,
+  /** Initial cash = cashBase + cashPerSize × size. */
+  cashBase: 4_000_000,
+  cashPerSize: 26_000_000,
+
+  // --- CPU management ---------------------------------------------------------
+  /** CPU clubs invest when their cash exceeds this many times the investment cost. */
+  cpuInvestCashMultiple: 3,
 };
+

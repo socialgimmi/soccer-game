@@ -1,5 +1,9 @@
+import { boardWageBudget, initialFinances } from './finance/finance';
+import { LEGACY_REGION_MAP } from './generator/regions';
 import { SAVE_VERSION } from './league/game';
-import type { GameState } from './types';
+import type { CrestPattern, GameState } from './types';
+
+type LegacyFinances = { transferBudget?: number; wageBudget?: number };
 
 /**
  * Brings an older save up to the current format. Each version step only adds
@@ -9,6 +13,28 @@ export function migrate(raw: GameState): GameState {
   const s = raw as GameState & { news?: GameState['news'] };
   if (s.meta.version < 2) {
     s.news ??= [];
+  }
+  if (s.meta.version < 3) {
+    // v3: academies, club economy, market negotiations, real nationalities.
+    s.meta.marketDay ??= 0;
+    s.offers ??= [];
+    s.nextOfferId ??= 1;
+    s.shortlist ??= [];
+    for (const p of Object.values(s.players)) {
+      p.squad ??= 'senior';
+      p.loan ??= null;
+      p.regionId = LEGACY_REGION_MAP[p.regionId] ?? p.regionId;
+    }
+    for (const t of s.teams) {
+      const old = t.finances as unknown as LegacyFinances;
+      const rep = t.reputation;
+      t.tier ??= rep >= 85 ? 1 : rep >= 72 ? 2 : rep >= 58 ? 3 : 4;
+      t.crest ??= 'plain' as CrestPattern;
+      const fresh = initialFinances(rep);
+      fresh.cash = old.transferBudget ?? fresh.cash;
+      t.finances = fresh;
+      t.finances.wageBudget = Math.max(old.wageBudget ?? 0, boardWageBudget(t));
+    }
   }
   s.meta.version = SAVE_VERSION;
   return s;

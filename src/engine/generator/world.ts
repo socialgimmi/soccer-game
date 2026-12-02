@@ -1,10 +1,12 @@
-import { ECONOMY, GENERATION, LEAGUE } from '../config';
+import { GENERATION, LEAGUE, YOUTH } from '../config';
+import { boardWageBudget, initialFinances } from '../finance/finance';
+import { makeYouthPlayer } from '../youth/intake';
 import { FORMATIONS } from '../formations';
 import { roundMoney } from '../ratings';
 import { Rng } from '../rng';
 import { ROLES, type Player, type Role, type Team } from '../types';
 import { generatePlayer, randomAge } from './player';
-import { generateTeamIdentities } from './team';
+import { CLUBS } from './team';
 
 export interface World {
   teams: Team[];
@@ -84,36 +86,35 @@ export function generateWorld(seed: string): World {
   let id = 1;
   const nextId = () => id++;
 
-  const n = LEAGUE.numTeams;
-  const identities = generateTeamIdentities(rng, n);
-  // Strength levels evenly spread from weakest to strongest, plus some noise,
-  // then shuffled so team order does not reveal strength.
-  const strengths = rng.shuffle(
-    Array.from({ length: n }, (_, i) => {
-      const t = i / (n - 1);
-      return GENERATION.teamStrengthMin + t * (GENERATION.teamStrengthMax - GENERATION.teamStrengthMin) + rng.normal(0, 1);
-    }),
-  );
-
+  const clubs = CLUBS.slice(0, LEAGUE.numTeams);
   const players: Record<number, Player> = {};
-  const teams: Team[] = identities.map((ident, i) => {
-    const strength = strengths[i];
+  const range = GENERATION.teamStrengthMax - GENERATION.teamStrengthMin;
+  const teams: Team[] = clubs.map((club, i) => {
+    // Strength and reputation follow the club tier, with some randomness per seed.
+    const t = Math.max(0, Math.min(1, GENERATION.tierStrength[club.tier] + rng.normal(0, GENERATION.tierStrengthSd)));
+    const strength = GENERATION.teamStrengthMin + t * range;
     const squad = generateSquad(rng, i, strength, season, nextId);
     for (const p of squad) players[p.id] = p;
-    const t = (strength - GENERATION.teamStrengthMin) / (GENERATION.teamStrengthMax - GENERATION.teamStrengthMin);
     const reputation = Math.round(
-      Math.max(1, Math.min(100, GENERATION.reputationMin + t * (GENERATION.reputationMax - GENERATION.reputationMin))),
+      Math.max(30, Math.min(99, GENERATION.tierReputation[club.tier] + rng.normal(0, GENERATION.tierReputationSd))),
     );
-    const payroll = squad.reduce((sum, p) => sum + p.contract.salary, 0);
-    return {
+    const finances = initialFinances(reputation);
+    // Academy.
+    for (let k = 0; k < YOUTH.initialSize; k++) {
+      const y = makeYouthPlayer(rng, { id: nextId(), teamId: i, level: strength, youthLevel: finances.youthLevel, season });
+      players[y.id] = y;
+    }
+    const team: Team = {
       id: i,
-      ...ident,
+      name: club.name,
+      city: club.city,
+      abbrev: club.abbrev,
+      colors: club.colors,
+      tier: club.tier,
+      crest: club.crest,
       leagueId: LEAGUE.competitionId,
       reputation,
-      finances: {
-        transferBudget: roundMoney(ECONOMY.transferBudgetPerRep2 * reputation * reputation),
-        wageBudget: roundMoney(payroll * ECONOMY.wageBudgetHeadroom),
-      },
+      finances,
       tactics: {
         formation: '4-4-2',
         lineup: FORMATIONS['4-4-2'].map(() => null),
@@ -121,7 +122,14 @@ export function generateWorld(seed: string): World {
         autoLineup: true,
       },
     };
+    return team;
   });
+  for (const team of teams) {
+    team.finances.wageBudget = Math.max(
+      boardWageBudget(team),
+      roundMoney(Object.values(players).reduce((s, p) => s + (p.teamId === team.id ? p.contract.salary : 0), 0) * 1.05),
+    );
+  }
 
   // Free agents: mostly modest players, a few useful veterans.
   for (let i = 0; i < GENERATION.freeAgents; i++) {

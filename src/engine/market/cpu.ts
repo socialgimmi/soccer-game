@@ -1,0 +1,223 @@
+/**
+ * CPU clubs on the market. On every market day (a round played while a window
+ * is open, or a day of the summer market) each club may:
+ *  - look for a player for its weakest role, among CPU clubs (deal done at
+ *    once) and the user's club (an offer arrives in the user's inbox);
+ *  - propose one of its surplus players to the user.
+ * CPU clubs also put surplus players on the transfer list.
+ */
+
+import { GENERATION, MARKET, TRANSFERS } from '../config';
+import { clubPayroll } from '../finance/finance';
+import { squadOf } from '../league/game';
+import { ageOf, playerOvr, roundMoney } from '../ratings';
+import type { Rng } from '../rng';
+import { ROLES, type GameState, type Player, type Role } from '../types';
+import { addOffer, askingPrice, expireOffers } from './negotiation';
+import { canAfford, canLetGo, joiningSalary, transferPlayer } from './transfers';
+import { isWindowOpen } from './window';
+
+function teamLevel(squad: Player[]): number {
+  const best = squad.map(playerOvr).sort((a, b) => b - a).slice(0, 14);
+  return best.length ? best.reduce((s, x) => s + x, 0) / best.length : 60;
+}
+
+function roleStarters(squad: Player[], role: Role): number[] {
+  return squad
+    .filter((p) => p.role === role)
+    .map(playerOvr)
+    .sort((a, b) => b - a)
+    .slice(0, GENERATION.startersPerRole[role]);
+}
+
+/** Role whose starters are weakest relative to the team, and the OVR to beat. */
+export function weakestRole(squad: Player[]): { role: Role; target: number } {
+  const level = teamLevel(squad);
+  let best: { role: Role; gap: number; weakest: number } | null = null;
+  for (const r of ROLES) {
+    const s = roleStarters(squad, r);
+    const n = GENERATION.startersPerRole[r];
+    const avg = s.length < n ? 0 : s.reduce((a, b) => a + b, 0) / n;
+    const weakest = s.length < n ? 0 : s[s.length - 1];
+    const gap = avg - level;
+    if (!best || gap < best.gap) best = { role: r, gap, weakest };
+  }
+  return { role: best!.role, target: best!.weakest + TRANSFERS.cpuUpgradeMargin };
+}
+
+/** Puts CPU surplus players on the transfer list (and takes back key players). */
+export function cpuListPlayers(state: GameState): void {
+  for (const t of state.teams) {
+    if (t.id === state.meta.userTeamId) continue;
+    const ranked = squadOf(state, t.id).sort((a, b) => playerOvr(b) - playerOvr(a));
+    const broke = t.finances.cash < 0;
+    ranked.forEach((p, i) => {
+      if (p.loan) return;
+      const surplus = i + 1 >= MARKET.cpuListFromRank && ageOf(p, state.meta.season) >= 24;
+      p.transferListed = surplus || (broke && i >= 8 && i < 16);
+    });
+    // Over the wage budget: the heaviest contracts outside the core go on the list.
+    let excess = clubPayroll(state, t.id) - t.finances.wageBudget;
+    if (excess > 0) {
+      const heavy = ranked.slice(MARKET.cpuProtectedTop).filter((p) => !p.loan).sort((a, b) => b.contract.salary - a.contract.salary);
+      for (const p of heavy) {
+        if (excess <= 0) break;
+        p.transferListed = true;
+        excess -= p.contract.salary;
+      }
+    }
+  }
+}
+
+export interface MarketDayReport {
+  cpuDeals: number;
+  offersToUser: number;
+  proposals: number;
+}
+
+/** One market day. Does nothing when the window is closed. */
+export function cpuMarketDay(state: GameState, rng: Rng): MarketDayReport {
+  const report: MarketDayReport = { cpuDeals: 0, offersToUser: 0, proposals: 0 };
+  expireOffers(state);
+  if (!isWindowOpen(state)) return report;
+  cpuListPlayers(state);
+  const userId = state.meta.userTeamId;
+  // In the off-season squads may exceed the limit for a while (trimmed later).
+  const slack = state.meta.phase === 'offseason' ? 2 : 0;
+  const activity = state.meta.phase === 'offseason' ? MARKET.cpuActivityOffseason : MARKET.cpuActivitySeason;
+  const moved = new Set(state.transfers.filter((t) => t.season === state.meta.season).map((t) => t.playerId));
+  const pending = new Set(
+    state.offers.filter((o) => o.status === 'pending' || o.status === 'countered').map((o) => `${o.buyerId}:${o.playerId}`),
+  );
+  // CPU clubs do not sell their best players to each other (protects weak teams).
+  const protectedIds = new Set<number>();
+  for (const t of state.teams) {
+    if (t.id === userId) continue;
+    for (const p of squadOf(state, t.id).sort((a, b) => playerOvr(b) - playerOvr(a)).slice(0, MARKET.cpuProtectedTop)) protectedIds.add(p.id);
+  }
+  const pool = Object.values(state.players).filter(
+    (p) => !p.retired && p.teamId !== null && p.squad === 'senior' && !p.loan && !moved.has(p.id),
+  );
+
+  for (const team of rng.shuffle(state.teams.filter((t) => t.id !== userId))) {
+    if (!rng.chance(activity)) continue;
+    const squad = squadOf(state, team.id);
+    const { role, target } = weakestRole(squad);
+    const candidates = pool
+      .filter((p) => p.role === role && p.teamId !== team.id && playerOvr(p) >= target && ageOf(p, state.meta.season) <= 31)
+      .filter((p) => p.teamId === userId || !protectedIds.has(p.id))
+      .filter((p) => !pending.has(`${team.id}:${p.id}`));
+    if (candidates.length === 0) continue;
+    // Prefer the best players they can afford; listed players attract more interest.
+    // The player he replaces goes on the transfer list: his wages count as freed.
+    const replaced = squad.filter((p) => p.role === role && !p.loan).sort((a, b) => playerOvr(a) - playerOvr(b))[0];
+    const freed = replaced ? replaced.contract.salary : 0;
+    const affordable = candidates
+      .map((p) => ({ p, fee: p.teamId === userId ? roundMoney(p.value * rng.float(MARKET.offerFeeMin, MARKET.offerFeeMax)) : askingPrice(state, p) }))
+      .filter((c) => canAfford(state, team.id, c.fee, joiningSalary(state, c.p, team.id), freed, slack).ok && canLetGo(state, c.p).ok);
+    if (affordable.length === 0) continue;
+    const top = affordable.sort((a, b) => playerOvr(b.p) - playerOvr(a.p)).slice(0, 4);
+    const pick = rng.weighted(top, (c) => (c.p.transferListed ? MARKET.listedInterest : 1) * (1 + playerOvr(c.p) - target));
+    if (pick.p.teamId === userId) {
+      const fee = pick.p.transferListed ? roundMoney(pick.fee * 0.95) : pick.fee;
+      addOffer(state, {
+        kind: 'transfer',
+        playerId: pick.p.id,
+        buyerId: team.id,
+        sellerId: userId,
+        fee,
+        salary: joiningSalary(state, pick.p, team.id),
+        status: 'pending',
+      });
+      pending.add(`${team.id}:${pick.p.id}`);
+      report.offersToUser++;
+    } else {
+      transferPlayer(state, pick.p, team.id, pick.fee, joiningSalary(state, pick.p, team.id));
+      moved.add(pick.p.id);
+      if (replaced) replaced.transferListed = true;
+      report.cpuDeals++;
+    }
+  }
+
+  // Opportunistic bid: a club with money tries to lure one of the user's good players.
+  if (rng.chance(MARKET.opportunisticBidChance)) {
+    const targets = squadOf(state, userId)
+      .filter((p) => !p.loan && ageOf(p, state.meta.season) <= 30)
+      .sort((a, b) => playerOvr(b) - playerOvr(a))
+      .slice(0, 15);
+    const p = targets.length ? rng.pick(targets) : null;
+    if (p) {
+      const fee = roundMoney(p.value * rng.float(MARKET.offerFeeMin, MARKET.offerFeeMax));
+      const buyers = state.teams.filter((t) => {
+        if (t.id === userId || pending.has(`${t.id}:${p.id}`)) return false;
+        const squad = squadOf(state, t.id);
+        const starters = squad.filter((x) => x.role === p.role).map(playerOvr).sort((a, b) => b - a);
+        const weakest = starters[Math.min(starters.length, GENERATION.startersPerRole[p.role]) - 1] ?? 0;
+        return playerOvr(p) > weakest && canAfford(state, t.id, fee, joiningSalary(state, p, t.id), 0, slack).ok;
+      });
+      if (buyers.length > 0) {
+        const buyer = rng.pick(buyers);
+        addOffer(state, { kind: 'transfer', playerId: p.id, buyerId: buyer.id, sellerId: userId, fee, salary: joiningSalary(state, p, buyer.id), status: 'pending' });
+        pending.add(`${buyer.id}:${p.id}`);
+        report.offersToUser++;
+      }
+    }
+  }
+
+  // Listed user players attract extra offers even without a precise need.
+  for (const p of squadOf(state, userId).filter((x) => x.transferListed && !x.loan)) {
+    if (!rng.chance(0.35)) continue;
+    const buyers = state.teams.filter(
+      (t) => t.id !== userId && !pending.has(`${t.id}:${p.id}`) && canAfford(state, t.id, p.value, joiningSalary(state, p, t.id), 0, slack).ok,
+    );
+    if (buyers.length === 0) continue;
+    const buyer = rng.pick(buyers);
+    addOffer(state, {
+      kind: rng.chance(0.2) && ageOf(p, state.meta.season) <= 23 ? 'loan' : 'transfer',
+      playerId: p.id,
+      buyerId: buyer.id,
+      sellerId: userId,
+      fee: roundMoney(p.value * rng.float(0.8, 1.05)),
+      salary: joiningSalary(state, p, buyer.id),
+      status: 'pending',
+    });
+    report.offersToUser++;
+  }
+
+  // A CPU club proposes one of its players to the user.
+  if (rng.chance(MARKET.proposalChance)) {
+    const userSquad = squadOf(state, userId);
+    const need = weakestRole(userSquad);
+    const offers = pool.filter(
+      (p) =>
+        p.teamId !== userId &&
+        p.transferListed &&
+        !pending.has(`${userId}:${p.id}`) &&
+        (p.role === need.role || rng.chance(0.3)) &&
+        playerOvr(p) >= need.target - 6,
+    );
+    if (offers.length > 0) {
+      const p = rng.pick(offers.sort((a, b) => playerOvr(b) - playerOvr(a)).slice(0, 6));
+      addOffer(state, {
+        kind: 'transfer',
+        playerId: p.id,
+        buyerId: userId,
+        sellerId: p.teamId!,
+        fee: roundMoney(askingPrice(state, p) * MARKET.proposalDiscount),
+        salary: joiningSalary(state, p, userId),
+        status: 'pending',
+        proposal: true,
+      });
+      report.proposals++;
+    }
+  }
+  if (report.offersToUser + report.proposals > 0) {
+    state.news.push({
+      season: state.meta.season,
+      kind: 'offer',
+      text: `Mercato: ${report.offersToUser} nuove offerte per i tuoi giocatori, ${report.proposals} proposte di acquisto`,
+      teamIds: [userId],
+    });
+  }
+  return report;
+}

@@ -28,19 +28,7 @@ export function developPlayer(p: Player, age: number, rng: Rng): number {
   const delta = expectedChange(before, p.potential, age) + rng.normal(0, PROGRESSION.noiseSd);
   const declining = !byAge(PROGRESSION.growthShare, age) && delta < 0;
 
-  // Spread the change over the attributes so that the OVR moves by `delta`:
-  // OVR is linear, so scale the per-attribute factors by 1 / sum(weight × factor).
-  const factor = (k: AttributeKey): number =>
-    declining ? (PROGRESSION.declineAttributeFactor[k] ?? 1) : 1;
-  const weights = OVR_WEIGHTS[p.role];
-  let weighted = 0;
-  for (const k of ATTRIBUTE_KEYS) weighted += (weights[k] ?? 0) * factor(k);
-  const scale = weighted > 0 ? 1 / weighted : 1;
-  const raw = { ...p.attrs };
-  for (const k of ATTRIBUTE_KEYS) {
-    raw[k] = p.attrs[k] + delta * factor(k) * scale + rng.normal(0, PROGRESSION.attributeNoiseSd);
-  }
-  for (const k of ATTRIBUTE_KEYS) p.attrs[k] = clampRating(raw[k]);
+  applyChange(p, delta, (k) => (declining ? (PROGRESSION.declineAttributeFactor[k] ?? 1) : 1), rng, PROGRESSION.attributeNoiseSd);
 
   // Young players' potential is re-evaluated a little each year.
   if (age <= PROGRESSION.potentialDriftMaxAge) {
@@ -51,6 +39,21 @@ export function developPlayer(p: Player, age: number, rng: Rng): number {
   // After the peak, potential follows the current level (no regrowth).
   if (!byAge(PROGRESSION.growthShare, age)) p.potential = after;
   return after - before;
+}
+
+/**
+ * Spreads an OVR change over the attributes: OVR is linear, so per-attribute
+ * factors are scaled by 1 / sum(weight × factor) to move the OVR by `delta`
+ * (attributes outside the role weights still move, with their factor).
+ */
+export function applyChange(p: Player, delta: number, factor: (k: AttributeKey) => number, rng: Rng, noiseSd: number): void {
+  const weights = OVR_WEIGHTS[p.role];
+  let weighted = 0;
+  for (const k of ATTRIBUTE_KEYS) weighted += (weights[k] ?? 0) * factor(k);
+  const scale = weighted > 0 ? 1 / weighted : 1;
+  const raw = { ...p.attrs };
+  for (const k of ATTRIBUTE_KEYS) raw[k] = p.attrs[k] + delta * factor(k) * scale + rng.normal(0, noiseSd);
+  for (const k of ATTRIBUTE_KEYS) p.attrs[k] = clampRating(raw[k]);
 }
 
 /** Probability that a player retires at the end of the season (age = new season age). */

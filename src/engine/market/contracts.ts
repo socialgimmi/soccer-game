@@ -1,5 +1,6 @@
 import { CONTRACTS } from '../config';
-import { squadOf } from '../league/game';
+import { clubPayroll } from '../finance/finance';
+import { loanedOut, squadOf } from '../league/game';
 import { ageOf, playerOvr, roundMoney, salaryDemand } from '../ratings';
 import { Rng } from '../rng';
 import type { GameState, Player } from '../types';
@@ -10,7 +11,8 @@ import type { GameState, Player } from '../types';
  */
 export function expiringPlayers(state: GameState, teamId: number): Player[] {
   const limit = state.meta.phase === 'offseason' ? state.meta.season - 1 : state.meta.season;
-  return squadOf(state, teamId).filter((p) => p.contract.expiresSeason <= limit);
+  const owned = [...squadOf(state, teamId).filter((p) => !p.loan), ...loanedOut(state, teamId)];
+  return owned.filter((p) => p.contract.expiresSeason <= limit);
 }
 
 /**
@@ -23,8 +25,9 @@ export function renewalAsk(state: GameState, p: Player): number {
   return roundMoney(salaryDemand(playerOvr(p), ageOf(p, state.meta.season)) * factor);
 }
 
+/** Yearly wages paid by a club (first team, academy, players on loan at the club). */
 export function payroll(state: GameState, teamId: number): number {
-  return squadOf(state, teamId).reduce((s, p) => s + p.contract.salary, 0);
+  return clubPayroll(state, teamId);
 }
 
 export type RenewalOutcome =
@@ -35,7 +38,7 @@ export type RenewalOutcome =
 export function offerRenewal(state: GameState, playerId: number, salary: number, years: number): RenewalOutcome {
   const p = state.players[playerId];
   const teamId = state.meta.userTeamId;
-  if (!p || p.teamId !== teamId || years < 1 || years > CONTRACTS.maxYears || !(salary > 0)) {
+  if (!p || ((p.teamId !== teamId || p.loan) && p.loan?.fromTeamId !== teamId) || years < 1 || years > CONTRACTS.maxYears || !(salary > 0)) {
     return { ok: false, reason: 'invalid', ask: p ? renewalAsk(state, p) : 0 };
   }
   const ask = renewalAsk(state, p);

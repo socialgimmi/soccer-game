@@ -1,14 +1,22 @@
+import { AlertTriangle, ArrowRight, Handshake, Info, Sprout } from 'lucide-react';
 import { LEAGUE } from '../../engine/config';
-import { squadOf } from '../../engine/league/game';
-import { seasonFixtures } from '../../engine/league/round';
+import { clubPayroll, projectedRevenue } from '../../engine/finance/finance';
+import { squadOf, youthOf } from '../../engine/league/game';
+import { nextRound, seasonFixtures } from '../../engine/league/round';
 import { computeStandings } from '../../engine/league/standings';
-import { topScorers } from '../../engine/league/stats';
+import { seasonLeaders } from '../../engine/league/stats';
 import { expiringPlayers } from '../../engine/market/contracts';
+import { userInbox } from '../../engine/market/negotiation';
+import { windowStatus } from '../../engine/market/window';
+import { playerOvr } from '../../engine/ratings';
 import { useGame } from '../../store/gameStore';
+import { FormChips, Ovr } from '../components/Badges';
+import { Crest } from '../components/Crest';
 import { FixtureRow } from '../components/FixtureRow';
-import { PlayerLink, TeamLink } from '../components/Links';
+import { PlayerCell, TeamLink } from '../components/Links';
+import { Card, Stat } from '../components/Page';
 import { StandingsTable } from '../components/StandingsTable';
-import { money } from '../format';
+import { money, seasonLabel } from '../format';
 import { href } from '../router';
 
 export function Dashboard() {
@@ -22,132 +30,219 @@ export function Dashboard() {
   const mine = seasonFixtures(game).filter((f) => f.homeId === user || f.awayId === user);
   const next = mine.find((f) => f.result === null);
   const last = mine.filter((f) => f.result !== null).slice(-5).reverse();
-  const around = [pos - 2, pos - 1, pos, pos + 1, pos + 2]
-    .map((i) => Math.max(0, Math.min(table.length - 1, i)))
-    .filter((v, i, a) => a.indexOf(v) === i);
+  const around = [pos - 2, pos - 1, pos, pos + 1, pos + 2].map((i) => Math.max(0, Math.min(table.length - 1, i))).filter((v, i, a) => a.indexOf(v) === i);
   const squad = squadOf(game, user);
   const unavailable = squad.filter((p) => p.injury || p.suspension > 0);
+  const leaders = seasonLeaders(game, season, LEAGUE.competitionId).filter((r) => r.teamId === user);
+  const scorers = [...leaders].sort((a, b) => b.totals.goals - a.totals.goals).filter((r) => r.totals.goals > 0).slice(0, 5);
+  const inbox = userInbox(game);
+  const window = windowStatus(game);
+  const expiring = expiringPlayers(game, user);
+  const titles = game.history.filter((h) => h.awards.championId === user).length;
+  const best = [...squad].sort((a, b) => playerOvr(b) - playerOvr(a)).slice(0, 11);
+  const avgOvr = best.length ? Math.round(best.reduce((s, p) => s + playerOvr(p), 0) / best.length) : 0;
+  const academy = youthOf(game, user).sort((a, b) => b.potential - a.potential);
   const tiredStarters = team.tactics.autoLineup
     ? []
-    : team.tactics.lineup
-        .map((id) => (id === null ? undefined : game.players[id]))
-        .filter((p): p is NonNullable<typeof p> => !!p && !p.injury && p.suspension === 0 && p.fitness < 75);
-  const scorers = topScorers(game, season, LEAGUE.competitionId, 100).filter((r) => r.teamId === user).slice(0, 5);
-  const payroll = squad.reduce((s, p) => s + p.contract.salary, 0);
+    : team.tactics.lineup.map((id) => (id === null ? undefined : game.players[id])).filter((p): p is NonNullable<typeof p> => !!p && !p.injury && p.suspension === 0 && p.fitness < 75);
 
   return (
     <>
-      <h1>
-        <TeamLink team={team} />
-      </h1>
-      <p className="muted">
-        Allenatore: {game.meta.managerName}
-        {row ? ` · ${pos + 1}° posto, ${row.points} punti` : ''}
-        {game.meta.phase === 'seasonOver' && ' · Campionato concluso'}
-      </p>
+      <div className="hero" style={{ ['--h1' as string]: team.colors[0], ['--h2' as string]: '#0b1220' }}>
+        <Crest team={team} size={86} stars={titles} />
+        <div>
+          <div className="tiny" style={{ letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.8, fontWeight: 700 }}>
+            {LEAGUE.name} · {seasonLabel(season)}
+          </div>
+          <h1>{team.name}</h1>
+          <div className="hero-sub">
+            Allenatore {game.meta.managerName}
+            {row && row.form.length > 0 && <FormChips form={row.form} />}
+          </div>
+        </div>
+        <div className="hero-stats">
+          <Stat label="Posizione" value={row && row.played > 0 ? `${pos + 1}°` : '–'} delta={row ? `${row.points} punti` : undefined} />
+          <Stat label="Forza XI" value={avgOvr} />
+          <Stat label="Cassa" value={money(team.finances.cash)} />
+        </div>
+      </div>
+
       {game.meta.phase === 'seasonOver' && (
-        <p className="notice" data-testid="phase-notice">
-          Il campionato è finito. Premi <b>Concludi la stagione</b> per assegnare i premi, far crescere o invecchiare i
-          giocatori e aprire la pausa estiva.
-        </p>
+        <div className="notice ok" data-testid="phase-notice">
+          <Info size={18} /> Il campionato è finito. Premi <b>Concludi la stagione</b> in alto per premi, crescita dei giocatori, vivaio e mercato estivo.
+        </div>
       )}
       {game.meta.phase === 'offseason' && (
-        <p className="notice" data-testid="phase-notice">
-          Pausa estiva. <a href={href('/contratti')}>Contratti da rinnovare: {expiringPlayers(game, user).length}</a> ·{' '}
-          <a href={href('/mercato')}>Mercato</a> · <a href={href('/notizie')}>Notizie della stagione</a>. Quando sei pronto,
-          premi <b>Inizia la stagione</b>.
-        </p>
+        <div className="notice" data-testid="phase-notice">
+          <Info size={18} />
+          <span>
+            Pausa estiva: <a href={href('/contratti')}>{expiring.length} contratti da rinnovare</a> · <a href={href('/trattative')}>{inbox.length} offerte</a> ·{' '}
+            <a href={href('/mercato')}>cerca giocatori</a> · <a href={href('/vivaio')}>vivaio</a>. Usa <b>Giorno di mercato</b> per far trattare le altre squadre, poi <b>Inizia</b> la stagione.
+          </span>
+        </div>
       )}
-      {game.meta.phase === 'regular' && expiringPlayers(game, user).length > 0 && (
-        <p className="muted small">
-          {expiringPlayers(game, user).length} contratti scadono a fine stagione · <a href={href('/contratti')}>Rinnovi</a>
-        </p>
+      {tiredStarters.length > 0 && (
+        <div className="notice warn">
+          <AlertTriangle size={18} /> Formazione manuale con {tiredStarters.length} titolari stanchi: <a href={href('/formazione')}>falli riposare</a>.
+        </div>
       )}
-      <div className="grid">
-        <section className="card">
-          <h2>Prossima partita</h2>
+
+      <div className="grid grid-3">
+        <Card title="Prossima partita">
           {next ? (
-            <p className="next-match">
-              Giornata {next.round}: <TeamLink team={game.teams[next.homeId]} /> - <TeamLink team={game.teams[next.awayId]} />
-              <br />
-              <span className="muted">{next.homeId === user ? 'In casa' : 'In trasferta'}</span>
-            </p>
+            <div className="stack" style={{ alignItems: 'center', gap: 10 }}>
+              <span className="muted small">
+                Giornata {next.round} · {next.homeId === user ? 'in casa' : 'in trasferta'}
+              </span>
+              <div className="row" style={{ justifyContent: 'center', gap: 18 }}>
+                <span className="stack" style={{ alignItems: 'center', gap: 6 }}>
+                  <Crest team={game.teams[next.homeId]} size={52} />
+                  <b className="small">{game.teams[next.homeId].abbrev}</b>
+                </span>
+                <span style={{ fontFamily: 'var(--display)', fontSize: 26, fontWeight: 700 }} className="muted">
+                  VS
+                </span>
+                <span className="stack" style={{ alignItems: 'center', gap: 6 }}>
+                  <Crest team={game.teams[next.awayId]} size={52} />
+                  <b className="small">{game.teams[next.awayId].abbrev}</b>
+                </span>
+              </div>
+              <a href={href('/formazione')} className="small">
+                Prepara la formazione <ArrowRight size={13} style={{ verticalAlign: -2 }} />
+              </a>
+            </div>
           ) : (
-            <p className="muted">Nessuna partita in programma.</p>
+            <p className="muted">{nextRound(game) === null ? 'Nessuna partita in programma.' : ''}</p>
           )}
-          {tiredStarters.length > 0 && (
-            <p className="warning small">
-              Formazione manuale con {tiredStarters.length} titolari stanchi.
-            </p>
-          )}
-          <p>
-            <a href={href('/formazione')}>Imposta la formazione →</a>
-            {!team.tactics.autoLineup && <span className="muted small"> (manuale)</span>}
-          </p>
-        </section>
-        <section className="card">
-          <h2>Classifica</h2>
-          {table.length === 0 && <p className="muted">Il calendario sarà pronto all'inizio della stagione.</p>}
-          <StandingsTable game={game} table={table} only={around} compact />
-          <a href={href('/classifica')}>Classifica completa →</a>
-        </section>
-        <section className="card">
-          <h2>Ultimi risultati</h2>
-          {last.length === 0 ? (
-            <p className="muted">Ancora nessuna partita giocata.</p>
-          ) : (
-            <table className="fixtures">
-              <tbody>
-                {last.map((f) => (
-                  <FixtureRow key={f.id} game={game} fixture={f} showRound />
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
-        <section className="card">
-          <h2>Marcatori della squadra</h2>
-          {scorers.length === 0 ? (
-            <p className="muted">-</p>
-          ) : (
-            <ul className="plain">
-              {scorers.map((r) => (
-                <li key={r.player.id}>
-                  <PlayerLink player={r.player} /> <b>{r.totals.goals}</b>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <section className="card">
-          <h2>Indisponibili</h2>
-          {unavailable.length === 0 ? (
-            <p className="muted">Tutti disponibili.</p>
-          ) : (
-            <ul className="plain">
-              {unavailable.map((p) => (
-                <li key={p.id}>
-                  <PlayerLink player={p} />{' '}
-                  {p.injury ? (
-                    <span className="badge injury">
-                      {p.injury.type}, {p.injury.matchesRemaining} g.
+        </Card>
+        <Card title="Classifica" action={<a href={href('/classifica')}>Completa</a>} flush>
+          {table.length ? <StandingsTable game={game} table={table} only={around} compact /> : <p className="muted" style={{ padding: 16 }}>Il calendario sarà pronto all'inizio della stagione.</p>}
+        </Card>
+        <Card title="Mercato" action={<a href={href('/trattative')}>Trattative</a>}>
+          <div className="stack" style={{ gap: 10 }}>
+            <span className={`chip ${window.open ? 'green' : 'dim'}`} style={{ alignSelf: 'flex-start' }}>
+              {window.open ? `Finestra ${window.name} aperta` : 'Finestra chiusa'} · {window.info}
+            </span>
+            {inbox.slice(0, 3).map((o) => {
+              const p = game.players[o.playerId];
+              if (!p) return null;
+              return (
+                <div key={o.id} className="row small">
+                  <Handshake size={15} />
+                  {o.proposal ? (
+                    <span>
+                      <b>{game.teams[o.sellerId].abbrev}</b> ti propone {p.lastName} per <b>{money(o.fee)}</b>
                     </span>
                   ) : (
-                    <span className="badge susp">Squalificato, {p.suspension} g.</span>
+                    <span>
+                      <b>{game.teams[o.buyerId].abbrev}</b> offre <b>{money(o.fee)}</b> per {p.lastName}
+                    </span>
                   )}
-                </li>
-              ))}
-            </ul>
+                </div>
+              );
+            })}
+            {inbox.length === 0 && <span className="muted small">Nessuna offerta in attesa.</span>}
+            {expiring.length > 0 && (
+              <a href={href('/contratti')} className="small">
+                {expiring.length} contratti in scadenza
+              </a>
+            )}
+          </div>
+        </Card>
+        <Card title="Ultimi risultati" flush>
+          {last.length === 0 ? (
+            <p className="muted" style={{ padding: 16 }}>
+              Ancora nessuna partita giocata.
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table className="compact">
+                <tbody>
+                  {last.map((f) => (
+                    <FixtureRow key={f.id} game={game} fixture={f} showRound />
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
-        </section>
-        <section className="card">
-          <h2>Finanze</h2>
-          <p>
-            Budget trasferimenti: <b>{money(team.finances.transferBudget)}</b>
-            <br />
-            Monte ingaggi: <b>{money(payroll)}</b> / {money(team.finances.wageBudget)}
-          </p>
-        </section>
+        </Card>
+        <Card title="Marcatori">
+          {scorers.length === 0 ? (
+            <p className="muted small">Nessun gol ancora.</p>
+          ) : (
+            <div className="stack" style={{ gap: 8 }}>
+              {scorers.map((r) => (
+                <div key={r.player.id} className="row">
+                  <PlayerCell game={game} player={r.player} size={30} sub={<span>{r.totals.appearances} presenze</span>} />
+                  <span className="spacer" />
+                  <b style={{ fontFamily: 'var(--display)', fontSize: 22 }}>{r.totals.goals}</b>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+        <Card title="Infermeria e squalifiche">
+          {unavailable.length === 0 ? (
+            <p className="muted small">Tutti disponibili.</p>
+          ) : (
+            <div className="stack" style={{ gap: 8 }}>
+              {unavailable.map((p) => (
+                <div key={p.id} className="row">
+                  <PlayerCell game={game} player={p} size={30} sub={<span>{p.role}</span>} />
+                  <span className="spacer" />
+                  {p.injury ? <span className="badge injury">{p.injury.type}, {p.injury.matchesRemaining}g</span> : <span className="badge susp">Squalificato {p.suspension}g</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+        <Card title="Finanze" action={<a href={href('/finanze')}>Dettagli</a>}>
+          <dl className="kv">
+            <dt>Cassa</dt>
+            <dd>{money(team.finances.cash)}</dd>
+            <dt>Ricavi previsti / anno</dt>
+            <dd>{money(projectedRevenue(team))}</dd>
+            <dt>Monte ingaggi</dt>
+            <dd>
+              {money(clubPayroll(game, user))} / {money(team.finances.wageBudget)}
+            </dd>
+            <dt>Stadio</dt>
+            <dd>{team.finances.stadiumCapacity.toLocaleString('it-IT')} posti</dd>
+          </dl>
+        </Card>
+        <Card title="Gioielli del vivaio" action={<a href={href('/vivaio')}>Vivaio</a>}>
+          {academy.length === 0 ? (
+            <p className="muted small">Vivaio vuoto.</p>
+          ) : (
+            <div className="stack" style={{ gap: 8 }}>
+              {academy.slice(0, 4).map((p) => (
+                <div key={p.id} className="row">
+                  <PlayerCell game={game} player={p} size={30} sub={<span>{p.role} · {season - p.birthYear} anni</span>} />
+                  <span className="spacer" />
+                  <Sprout size={14} className="muted" />
+                  <Ovr value={playerOvr(p)} />
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+        <Card title="Il campionato">
+          <div className="stack" style={{ gap: 8 }}>
+            {table.slice(0, 3).map((r, i) => (
+              <div key={r.teamId} className="row">
+                <span className={`pos ${i === 0 ? 'top' : ''}`}>{i + 1}</span>
+                <TeamLink team={game.teams[r.teamId]} />
+                <span className="spacer" />
+                <b>{r.points} pt</b>
+              </div>
+            ))}
+            {game.history.length > 0 && (
+              <span className="muted small">
+                Campione in carica: {game.teams[game.history[game.history.length - 1].awards.championId].name}
+              </span>
+            )}
+          </div>
+        </Card>
       </div>
     </>
   );

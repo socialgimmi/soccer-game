@@ -1,21 +1,22 @@
 import type { GameState, StandingRow } from '../../engine/types';
-import { FormChips } from './FormChips';
+import { FormChips } from './Badges';
 import { TeamLink } from './Links';
 
 interface Props {
   game: GameState;
   table: StandingRow[];
-  /** Show only these positions (0-based indices), e.g. around the user team. */
+  /** Show only these positions (0-based indices). */
   only?: number[];
   compact?: boolean;
 }
 
 export function StandingsTable({ game, table, only, compact }: Props) {
   const userId = game.meta.userTeamId;
+  const n = table.length;
   const rows = table.map((r, i) => ({ r, pos: i + 1 })).filter((_, i) => !only || only.includes(i));
   return (
     <div className="table-wrap">
-      <table data-testid="standings">
+      <table data-testid="standings" className={compact ? 'compact' : undefined}>
         <thead>
           <tr>
             <th className="num">#</th>
@@ -38,9 +39,11 @@ export function StandingsTable({ game, table, only, compact }: Props) {
         <tbody>
           {rows.map(({ r, pos }) => (
             <tr key={r.teamId} className={r.teamId === userId ? 'user-row' : undefined}>
-              <td className="num">{pos}</td>
+              <td className="num">
+                <span className={`pos ${pos <= 4 ? 'top' : pos > n - 3 ? 'bottom' : ''}`}>{pos}</span>
+              </td>
               <td>
-                <TeamLink team={game.teams[r.teamId]} />
+                <TeamLink team={game.teams[r.teamId]} size={compact ? 18 : 22} />
               </td>
               <td className="num">{r.played}</td>
               {!compact && (
@@ -52,9 +55,12 @@ export function StandingsTable({ game, table, only, compact }: Props) {
                   <td className="num">{r.goalsAgainst}</td>
                 </>
               )}
-              <td className="num">{r.goalsFor - r.goalsAgainst > 0 ? '+' : ''}{r.goalsFor - r.goalsAgainst}</td>
               <td className="num">
-                <b>{r.points}</b>
+                {r.goalsFor - r.goalsAgainst > 0 ? '+' : ''}
+                {r.goalsFor - r.goalsAgainst}
+              </td>
+              <td className="num">
+                <b style={{ fontSize: 15 }}>{r.points}</b>
               </td>
               {!compact && (
                 <td>

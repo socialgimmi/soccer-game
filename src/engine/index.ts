@@ -13,3 +13,6 @@ export * from './market';
 export * from './season';
 export * from './save';
 export { developPlayer, retirementChance, expectedChange } from './progression/develop';
+export * from './finance/finance';
+export * from './youth/academy';
+export { makeYouthPlayer } from './youth/intake';

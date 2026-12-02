@@ -26,9 +26,11 @@ export const ATTRIBUTE_SHORT = {
 } as const;
 
 export function money(x: number): string {
-  if (Math.abs(x) >= 1_000_000) return `€${(x / 1_000_000).toFixed(x >= 10_000_000 ? 0 : 1).replace('.', ',')} mln`;
-  if (Math.abs(x) >= 1_000) return `€${Math.round(x / 1_000)}k`;
-  return `€${x}`;
+  const sign = x < 0 ? '−' : '';
+  const a = Math.abs(x);
+  if (a >= 1_000_000) return `${sign}€${(a / 1_000_000).toFixed(a >= 10_000_000 ? 0 : 1).replace('.', ',')} mln`;
+  if (a >= 1_000) return `${sign}€${Math.round(a / 1_000)}k`;
+  return `${sign}€${Math.round(a)}`;
 }
 
 export function fullName(p: Player): string {
@@ -49,6 +51,27 @@ export function regionCode(id: string): string {
 
 export function minuteLabel(e: Pick<MatchEvent, 'minute' | 'added'>): string {
   return e.added ? `${e.minute}+${e.added}'` : `${e.minute}'`;
+}
+
+export function textRatingClass(x: number): string {
+  return ratingClass(x).replace('r-', 't-');
+}
+
+export const FOCUS_LABEL: Record<string, string> = {
+  bilanciato: 'Bilanciato',
+  tecnica: 'Tecnica',
+  tiro: 'Tiro',
+  difesa: 'Difesa',
+  fisico: 'Fisico',
+  portiere: 'Portiere',
+};
+
+export function seasonLabel(s: number): string {
+  return `${s}/${String(s + 1).slice(2)}`;
+}
+
+export function signedMoney(x: number): string {
+  return `${x >= 0 ? '+' : '−'}${money(Math.abs(x))}`;
 }
 
 /** CSS class for a 0-100 rating. */
