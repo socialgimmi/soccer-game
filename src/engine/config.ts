@@ -43,8 +43,8 @@ export const GENERATION = {
    */
   startersPerRole: { POR: 1, DIF: 4, CEN: 4, ATT: 2 } as Record<Role, number>,
   /** Average OVR of starters for the weakest and the strongest team. */
-  teamStrengthMin: 60,
-  teamStrengthMax: 78,
+  teamStrengthMin: 63,
+  teamStrengthMax: 77,
   /** Spread (standard deviation) of individual OVR around the team level. */
   playerOvrSd: 3.5,
   /** OVR drop for depth players compared to starters: random in [min, max]. */
@@ -164,6 +164,12 @@ export const LINEUP = {
    * With 0.35, a player at 70 fitness plays at ~90% of his level.
    */
   fitnessImpact: 0.35,
+  /**
+   * Bonus (as a fraction of rating) for players who started the previous
+   * match: keeps a stable first XI instead of flipping between near-equal
+   * players. 0.02 = 2%.
+   */
+  continuityBonus: 0.02,
 };
 
 // ---------------------------------------------------------------------------
@@ -217,10 +223,10 @@ export const MATCH = {
    * Chance multiplier from attack-minus-defense difference d:
    *   m(d) = 2 / (1 + exp(-d / chanceScale))   (m(0) = 1, between 0 and 2).
    * Since m(d) + m(-d) = 2, a mismatch moves chances from one team to the
-   * other without inflating the total. With 16, an 18-point gap gives the
-   * stronger side ~3x the chances of the weaker one.
+   * other without inflating the total. With 20, an 18-point gap gives the
+   * stronger side ~2.5x the chances of the weaker one.
    */
-  chanceScale: 17,
+  chanceScale: 20,
   /** Multiplier on home chances and its inverse on away chances. */
   homeAdvantage: 1.07,
   /** Trailing teams push: chance multiplier per goal of deficit (2nd half). */
@@ -283,3 +289,23 @@ export const INJURIES: { type: string; weight: number; min: number; max: number 
   { type: 'Infortunio al ginocchio', weight: 4, min: 6, max: 15 },
   { type: 'Frattura', weight: 2, min: 10, max: 25 },
 ];
+
+// ---------------------------------------------------------------------------
+// Fitness between matches
+// ---------------------------------------------------------------------------
+
+export const FATIGUE = {
+  /**
+   * Fitness lost by playing 90 minutes, for a player with 50 physical.
+   * Scaled by minutes played; each physical point above 50 reduces it by
+   * `physicalRelief` (a 90-physical player loses ~30% less).
+   */
+  matchCost: 17,
+  physicalRelief: 0.0075,
+  /** Goalkeepers tire much less (so they are not rotated like outfielders). */
+  goalkeeperFactor: 0.3,
+  /** Fitness recovered by every player at each round (rest between matches). */
+  recoveryPerRound: 11,
+  /** Fitness of injured players does not drop below this. */
+  minFitness: 40,
+};

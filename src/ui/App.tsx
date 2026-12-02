@@ -1,5 +1,18 @@
 import { useMemo, useState } from 'react';
-import { Rng, generateWorld, matchTactics, playerOvr, sideFromTactics, simulateMatch, type MatchEvent } from '../engine';
+import {
+  Rng,
+  computeStandings,
+  createGame,
+  generateWorld,
+  matchTactics,
+  playToEnd,
+  playerOvr,
+  sideFromTactics,
+  simulateMatch,
+  topScorers,
+  type GameState,
+  type MatchEvent,
+} from '../engine';
 
 const world = generateWorld('anteprima');
 
@@ -8,6 +21,15 @@ export function App() {
   const [homeId, setHomeId] = useState(0);
   const [awayId, setAwayId] = useState(1);
   const [matchNo, setMatchNo] = useState(1);
+  const [season, setSeason] = useState<GameState | null>(null);
+  const [seasonNo, setSeasonNo] = useState(1);
+
+  const simulateSeason = () => {
+    const g = createGame({ seed: `stagione-${seasonNo}`, managerName: 'Anteprima', userTeamId: 0, saveId: 'anteprima', now: 0 });
+    playToEnd(g);
+    setSeason(g);
+    setSeasonNo((n) => n + 1);
+  };
 
   const rows = world.teams.map((t) => {
     const squad = Object.values(world.players).filter((p) => p.teamId === t.id);
@@ -90,6 +112,35 @@ export function App() {
           );
         })}
       </ul>
+
+      <h2>Stagione di prova</h2>
+      <p>
+        <button onClick={simulateSeason}>Simula una stagione</button>
+      </p>
+      {season && (
+        <>
+          <p className="muted">
+            Capocannoniere:{' '}
+            {(() => {
+              const top = topScorers(season, season.meta.season, undefined, 1)[0];
+              return top ? `${top.player.firstName} ${top.player.lastName} (${season.teams[top.teamId].name}) ${top.totals.goals} gol` : '-';
+            })()}
+          </p>
+          <table data-testid="standings">
+            <thead>
+              <tr><th>#</th><th>Squadra</th><th>G</th><th>V</th><th>N</th><th>P</th><th>GF</th><th>GS</th><th>Pt</th></tr>
+            </thead>
+            <tbody>
+              {computeStandings(season.teams, season.fixtures, 'lega', season.meta.season).map((r, i) => (
+                <tr key={r.teamId}>
+                  <td>{i + 1}</td><td>{season.teams[r.teamId].name}</td><td>{r.played}</td><td>{r.won}</td><td>{r.drawn}</td>
+                  <td>{r.lost}</td><td>{r.goalsFor}</td><td>{r.goalsAgainst}</td><td><b>{r.points}</b></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
 
       <h2>Squadre generate</h2>
       <table>

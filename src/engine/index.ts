@@ -8,3 +8,4 @@ export { REGIONS, REGION_BY_ID } from './generator/regions';
 export * from './ai/lineup';
 export { simulateMatch, type MatchSideInput, type MatchContext } from './match/simulate';
 export { matchTactics, sideFromTactics } from './match/prepare';
+export * from './league';

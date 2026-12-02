@@ -34,12 +34,15 @@ export interface LineupChoice {
  * (slot, player) pair. Good enough and fast; goalkeepers win the POR slot
  * because of the role-fit penalty on everyone else.
  */
-export function pickLineup(formation: FormationId, squad: Player[]): LineupChoice {
+export function pickLineup(formation: FormationId, squad: Player[], previous?: ReadonlySet<number>): LineupChoice {
   const slots = FORMATIONS[formation];
   const available = squad.filter(isAvailable);
   const pairs: { slot: number; player: Player; r: number }[] = [];
   slots.forEach((s, slot) => {
-    for (const player of available) pairs.push({ slot, player, r: slotRating(player, s.role) });
+    for (const player of available) {
+      const bonus = previous?.has(player.id) ? 1 + LINEUP.continuityBonus : 1;
+      pairs.push({ slot, player, r: slotRating(player, s.role) * bonus });
+    }
   });
   pairs.sort((a, b) => b.r - a.r || a.player.id - b.player.id);
 
@@ -75,18 +78,31 @@ export function pickBench(squad: Player[], lineup: (number | null)[]): number[] 
 }
 
 /** Best formation and lineup for a squad (used by CPU teams). */
-export function bestLineup(squad: Player[], formations: readonly FormationId[] = FORMATION_IDS): LineupChoice {
+export function bestLineup(
+  squad: Player[],
+  formations: readonly FormationId[] = FORMATION_IDS,
+  previous?: ReadonlySet<number>,
+): LineupChoice {
   let best: LineupChoice | null = null;
   for (const f of formations) {
-    const choice = pickLineup(f, squad);
+    const choice = pickLineup(f, squad, previous);
     if (!best || choice.score > best.score + 1e-9) best = choice;
   }
   return best!;
 }
 
-/** Full automatic tactics; keeps the given formation unless `chooseFormation`. */
-export function autoTactics(squad: Player[], formation: FormationId, chooseFormation: boolean): Tactics {
-  const choice = chooseFormation ? bestLineup(squad) : pickLineup(formation, squad);
+/**
+ * Full automatic tactics; keeps the given formation unless `chooseFormation`.
+ * `previousLineup` (last starting XI) gives regulars a small continuity bonus.
+ */
+export function autoTactics(
+  squad: Player[],
+  formation: FormationId,
+  chooseFormation: boolean,
+  previousLineup?: readonly (number | null)[],
+): Tactics {
+  const previous = previousLineup ? new Set(previousLineup.filter((id): id is number => id !== null)) : undefined;
+  const choice = chooseFormation ? bestLineup(squad, FORMATION_IDS, previous) : pickLineup(formation, squad, previous);
   return {
     formation: choice.formation,
     lineup: choice.lineup,

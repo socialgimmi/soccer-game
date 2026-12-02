@@ -10,8 +10,8 @@ import type { MatchSideInput } from './simulate';
  *   replaced automatically.
  */
 export function matchTactics(team: Team, squad: Player[], isUser: boolean): Tactics {
-  if (!isUser) return autoTactics(squad, team.tactics.formation, true);
-  if (team.tactics.autoLineup) return autoTactics(squad, team.tactics.formation, false);
+  if (!isUser) return autoTactics(squad, team.tactics.formation, true, team.tactics.lineup);
+  if (team.tactics.autoLineup) return autoTactics(squad, team.tactics.formation, false, team.tactics.lineup);
   return repairTactics(team.tactics, squad);
 }
 

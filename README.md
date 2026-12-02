@@ -28,6 +28,7 @@ src/
     ai/lineup.ts       formazione automatica (CPU e pulsante "formazione automatica")
     match/simulate.ts  simulazione minuto per minuto
     match/prepare.ts   dalle tattiche della squadra all'input della partita
+    league/            calendario, classifica, nuova partita, giornate, statistiche
   store/               Zustand + IndexedDB (Tappa 4-5)
   ui/                  pagine React
   tests/               test Vitest
@@ -48,6 +49,25 @@ Tutti i parametri stanno in `src/engine/config.ts`:
 - `UNIT_WEIGHTS`, `FORMATION_STYLE`: come i ruoli compongono attacco/centrocampo/difesa e
   l'effetto (piccolo) del modulo.
 - `MATCH`: tutti i parametri della partita.
+
+- `FATIGUE`: stanchezza per partita, recupero tra le giornate, portieri.
+- `LINEUP.continuityBonus`: quanto l'IA preferisce confermare i titolari.
+
+### Come avanza la stagione
+
+`playRound(state)` gioca la giornata successiva:
+
+1. ogni squadra sceglie la formazione (CPU: modulo e titolari automatici; utente: la sua,
+   con sostituzione automatica di infortunati e squalificati);
+2. simula le partite, ciascuna con un RNG derivato da seed + id della partita (il risultato
+   non dipende dall'ordine di simulazione);
+3. scala di una giornata infortuni e squalifiche precedenti;
+4. applica i risultati: statistiche, stanchezza, nuovi infortuni, rossi e accumulo di gialli
+   (5 gialli = 1 giornata);
+5. tutti recuperano condizione.
+
+Quando non restano partite la fase diventa `seasonOver`. Classifica: punti, differenza reti,
+gol fatti, vittorie (gli scontri diretti non sono ancora considerati).
 
 ### Come funziona la partita
 
@@ -82,6 +102,6 @@ Dopo una modifica lancia `npm test`: la riga `[match stats]` nel log mostra i va
 
 - [x] Tappa 1: tipi, RNG, generatore di giocatori e squadre, test
 - [x] Tappa 2: formazione automatica, simulatore di partita + test statistico
-- [ ] Tappa 3: calendario, classifica, avanzamento stagione
+- [x] Tappa 3: calendario, classifica, avanzamento stagione
 - [ ] Tappa 4: interfaccia
 - [ ] Tappa 5: fine stagione, progressione, contratti, mercato, salvataggi
