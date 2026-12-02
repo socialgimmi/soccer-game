@@ -5,3 +5,6 @@ export * from './ratings';
 export * from './formations';
 export { generateWorld } from './generator/world';
 export { REGIONS, REGION_BY_ID } from './generator/regions';
+export * from './ai/lineup';
+export { simulateMatch, type MatchSideInput, type MatchContext } from './match/simulate';
+export { matchTactics, sideFromTactics } from './match/prepare';

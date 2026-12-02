@@ -194,14 +194,21 @@ export type MatchEventType =
   | 'sub';
 
 export interface MatchEvent {
+  /** Minute of play (45 or 90 during added time, see `added`). */
   minute: number;
+  /** Minutes of added time (shown as 90+2). */
+  added?: number;
   type: MatchEventType;
   teamId: number;
   playerId: number;
   /** Assist for goals, incoming player for substitutions. */
   otherPlayerId?: number;
-  /** Score after the event (useful for the replay). */
+  /** Score after the event [home, away] (useful for the replay). */
   score?: [number, number];
+  /** Injuries: type and matches missed. */
+  injury?: Injury;
+  /** Red card from a second yellow. */
+  secondYellow?: boolean;
 }
 
 export interface TeamMatchStats {
@@ -217,12 +224,16 @@ export interface TeamMatchStats {
 export interface PlayerMatchLine {
   playerId: number;
   teamId: number;
+  /** Role of the slot he played in (his first slot if moved). */
+  role: Role;
   started: boolean;
   minutes: number;
   goals: number;
   assists: number;
   shots: number;
   saves: number;
+  /** Goals conceded by his team while he was on the pitch. */
+  goalsConceded: number;
   yellow: number;
   red: number;
   /** Match rating, 1-10. */

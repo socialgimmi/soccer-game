@@ -7,7 +7,7 @@
  * `npm test`: the statistical test checks that results stay realistic.
  */
 
-import type { AttributeKey, Role } from './types';
+import type { AttributeKey, FormationId, Role } from './types';
 
 // ---------------------------------------------------------------------------
 // League and world generation
@@ -139,3 +139,147 @@ export const ECONOMY = {
   /** Wage budget = current payroll × this factor. */
   wageBudgetHeadroom: 1.12,
 };
+
+// ---------------------------------------------------------------------------
+// Lineups and role fit
+// ---------------------------------------------------------------------------
+
+/**
+ * Multiplier on a player's rating when he plays in a slot of another role
+ * (row = natural role, column = slot role). This is the out-of-position
+ * penalty, applied on top of the OVR the player has in the slot's role.
+ */
+export const ROLE_FIT: Record<Role, Record<Role, number>> = {
+  POR: { POR: 1, DIF: 0.6, CEN: 0.6, ATT: 0.6 },
+  DIF: { POR: 0.5, DIF: 1, CEN: 0.9, ATT: 0.82 },
+  CEN: { POR: 0.5, DIF: 0.9, CEN: 1, ATT: 0.92 },
+  ATT: { POR: 0.5, DIF: 0.8, CEN: 0.9, ATT: 1 },
+};
+
+export const LINEUP = {
+  /** Number of substitutes on the bench. */
+  benchSize: 9,
+  /**
+   * Rating multiplier from fitness: factor = 1 - fitnessImpact * (100 - fitness) / 100.
+   * With 0.35, a player at 70 fitness plays at ~90% of his level.
+   */
+  fitnessImpact: 0.35,
+};
+
+// ---------------------------------------------------------------------------
+// Match simulation
+// ---------------------------------------------------------------------------
+
+/**
+ * Contribution of each slot role to the three team "units" (attack, midfield,
+ * defense). Each unit is a weighted average of the players' skills, so these
+ * weights decide WHO matters for a unit, not how strong the unit is.
+ */
+export const UNIT_WEIGHTS: Record<Exclude<Role, 'POR'>, { attack: number; midfield: number; defense: number }> = {
+  ATT: { attack: 1.0, midfield: 0.3, defense: 0.1 },
+  CEN: { attack: 0.3, midfield: 0.8, defense: 0.3 },
+  DIF: { attack: 0.1, midfield: 0.3, defense: 1.0 },
+};
+
+/**
+ * Style modifiers per formation, multiplied into each unit. Keep them small:
+ * a 1% change is ~0.7 rating points (see chanceScale).
+ */
+export const FORMATION_STYLE: Record<FormationId, { attack: number; midfield: number; defense: number }> = {
+  '4-4-2': { attack: 1.0, midfield: 1.0, defense: 1.0 },
+  '4-3-3': { attack: 1.01, midfield: 0.998, defense: 0.993 },
+  '3-5-2': { attack: 1.003, midfield: 1.012, defense: 0.986 },
+  '4-2-3-1': { attack: 1.004, midfield: 1.004, defense: 0.996 },
+  '5-3-2': { attack: 0.99, midfield: 0.996, defense: 1.013 },
+};
+
+export const MATCH = {
+  /** Minutes per half, plus random added time (min-max) at the end of each half. */
+  halfLength: 45,
+  addedTimeFirstHalf: [0, 3] as [number, number],
+  addedTimeSecondHalf: [2, 6] as [number, number],
+
+  // --- Possession -----------------------------------------------------------
+  /** Midfield difference that turns a 50/50 split into ~62/38. Larger = flatter. */
+  possessionScale: 20,
+  /** Home team midfield bonus (rating points) for possession. */
+  homeMidfieldBonus: 1.0,
+
+  // --- Chances --------------------------------------------------------------
+  /**
+   * Base probability that a team creates a shot in one minute, for equal
+   * teams with 50% possession (~0.14 = 12.6 shots per 90').
+   */
+  baseShotPerMinute: 0.123,
+  /** How much possession share affects shot creation (0 = not at all). */
+  possessionWeight: 0.6,
+  /**
+   * Chance multiplier from attack-minus-defense difference d:
+   *   m(d) = 2 / (1 + exp(-d / chanceScale))   (m(0) = 1, between 0 and 2).
+   * Since m(d) + m(-d) = 2, a mismatch moves chances from one team to the
+   * other without inflating the total. With 16, an 18-point gap gives the
+   * stronger side ~3x the chances of the weaker one.
+   */
+  chanceScale: 17,
+  /** Multiplier on home chances and its inverse on away chances. */
+  homeAdvantage: 1.07,
+  /** Trailing teams push: chance multiplier per goal of deficit (2nd half). */
+  trailingPush: 0.03,
+
+  // --- Shots ----------------------------------------------------------------
+  /** Share of chances that become a penalty. */
+  penaltyShare: 0.013,
+  penaltyConversion: 0.77,
+  /** Share of chances that end in an own goal. */
+  ownGoalShare: 0.004,
+  /** Probability that a shot is blocked by a defender. */
+  blockedBase: 0.24,
+  /** Probability on target when the shooter's shooting equals the opponent's defense; ± per point. */
+  onTargetBase: 0.43,
+  onTargetPerPoint: 0.0025,
+  /** Probability that an on-target shot beats an equal goalkeeper. */
+  goalBase: 0.31,
+  /** Shooting-minus-goalkeeper difference that multiplies goal odds by e. */
+  goalScale: 120,
+  /** Shot-taking weight by slot role (multiplied by the player's shooting). */
+  shooterWeight: { POR: 0, DIF: 0.5, CEN: 2.0, ATT: 5.0 } as Record<Role, number>,
+  /** Assist weight by slot role (multiplied by the player's passing). */
+  assistWeight: { POR: 0.05, DIF: 0.6, CEN: 2.2, ATT: 1.6 } as Record<Role, number>,
+  /** Share of goals with an assist. */
+  assistShare: 0.75,
+
+  // --- Discipline -----------------------------------------------------------
+  /** Yellow cards per team per match (average). */
+  yellowsPerTeam: 1.9,
+  /** Straight red cards per team per match (average). */
+  redsPerTeam: 0.03,
+  /** Card weight by slot role. */
+  cardWeight: { POR: 0.2, DIF: 1.6, CEN: 1.2, ATT: 0.7 } as Record<Role, number>,
+  /** Yellow cards that trigger a one-match ban, and red card ban length. */
+  yellowsForBan: 5,
+  redBanMatches: [1, 2] as [number, number],
+
+  // --- Injuries and substitutions ------------------------------------------
+  /** Probability per player per 90 minutes of an in-match injury. */
+  injuryPer90: 0.012,
+  maxSubs: 5,
+  /** Planned (tactical/fatigue) substitutions happen in this minute range. */
+  subMinuteRange: [55, 85] as [number, number],
+  /** Number of planned subs: random in this range. */
+  plannedSubs: [2, 4] as [number, number],
+
+  // --- In-match fatigue -----------------------------------------------------
+  /** Energy lost per minute by a player with 50 physical (less if fitter). */
+  energyDrainPerMinute: 0.1,
+};
+
+/** Injury types and duration ranges (matches missed). */
+export const INJURIES: { type: string; weight: number; min: number; max: number }[] = [
+  { type: 'Contusione', weight: 30, min: 1, max: 1 },
+  { type: 'Affaticamento muscolare', weight: 22, min: 1, max: 2 },
+  { type: 'Distorsione alla caviglia', weight: 18, min: 2, max: 4 },
+  { type: 'Stiramento', weight: 15, min: 2, max: 5 },
+  { type: 'Lesione muscolare', weight: 9, min: 4, max: 8 },
+  { type: 'Infortunio al ginocchio', weight: 4, min: 6, max: 15 },
+  { type: 'Frattura', weight: 2, min: 10, max: 25 },
+];

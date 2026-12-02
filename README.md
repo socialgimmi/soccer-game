@@ -25,6 +25,9 @@ src/
     ratings.ts         OVR per ruolo, valore di mercato, richieste di stipendio
     formations.ts      moduli e posizioni sul campo
     generator/         regioni fittizie e nomi, giocatori, squadre, mondo
+    ai/lineup.ts       formazione automatica (CPU e pulsante "formazione automatica")
+    match/simulate.ts  simulazione minuto per minuto
+    match/prepare.ts   dalle tattiche della squadra all'input della partita
   store/               Zustand + IndexedDB (Tappa 4-5)
   ui/                  pagine React
   tests/               test Vitest
@@ -41,13 +44,44 @@ Tutti i parametri stanno in `src/engine/config.ts`:
 - `OVR_WEIGHTS` / `ROLE_PROFILES`: come si calcola l'OVR per ruolo e che forma hanno
   gli attributi di ciascun ruolo.
 - `ECONOMY`: valore di mercato, stipendi, budget.
+- `ROLE_FIT`: penalità per giocatore fuori ruolo; `LINEUP.fitnessImpact`: quanto pesa la condizione.
+- `UNIT_WEIGHTS`, `FORMATION_STYLE`: come i ruoli compongono attacco/centrocampo/difesa e
+  l'effetto (piccolo) del modulo.
+- `MATCH`: tutti i parametri della partita.
 
-Dopo una modifica lancia `npm test` per verificare che i vincoli restino rispettati.
+### Come funziona la partita
+
+Ogni minuto (più il recupero) il motore:
+
+1. calcola attacco, centrocampo e difesa di ciascuna squadra come media pesata della
+   valutazione dei giocatori nel ruolo occupato (× penalità fuori ruolo × energia);
+2. divide il possesso con una logistica sulla differenza di centrocampo (`possessionScale`,
+   `homeMidfieldBonus`);
+3. per ogni squadra, crea un tiro con probabilità
+   `baseShotPerMinute × (possesso/0,5)^possessionWeight × m(attacco − difesa avversaria) × vantaggio casa`,
+   dove `m(d) = 2 / (1 + e^(−d/chanceScale))`. Poiché `m(d) + m(−d) = 2`, il divario
+   tecnico sposta occasioni da una squadra all'altra senza gonfiare i gol totali;
+4. il tiro può essere rigore, autogol, murato, fuori, parato o gol: la precisione dipende
+   da tiro contro difesa (`onTargetPerPoint`), il gol da tiro contro portiere (`goalScale`);
+5. gestisce cartellini, infortuni, cambi programmati e calo di energia.
+
+### Ricalibrare
+
+Il test `src/tests/match.test.ts` simula 2000 partite tra squadre equivalenti (10 rose
+clonate) e richiede 2,5-2,8 gol a partita, 22-28% di pareggi, 40-45% di vittorie interne;
+un altro test verifica che la media su un campionato generato stia tra 2,4 e 3,0.
+
+- Troppi/pochi gol → `baseShotPerMinute` (effetto circa proporzionale).
+- Vittorie interne → `homeAdvantage` (+0,01 ≈ +0,7 punti percentuali).
+- Pareggi troppi → riduci `trailingPush` (la rimonta pareggia i punteggi) o aumenta i gol.
+- Squadre forti troppo/poco dominanti → `chanceScale` (più basso = più dominio).
+
+Dopo una modifica lancia `npm test`: la riga `[match stats]` nel log mostra i valori ottenuti.
 
 ## Stato
 
 - [x] Tappa 1: tipi, RNG, generatore di giocatori e squadre, test
-- [ ] Tappa 2: simulatore di partita + test statistico
+- [x] Tappa 2: formazione automatica, simulatore di partita + test statistico
 - [ ] Tappa 3: calendario, classifica, avanzamento stagione
 - [ ] Tappa 4: interfaccia
 - [ ] Tappa 5: fine stagione, progressione, contratti, mercato, salvataggi
