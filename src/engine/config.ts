@@ -67,8 +67,8 @@ export const GENERATION = {
    * Extra potential (OVR points) for each year a player is younger than
    * `peakAge`, on average; actual growth is random around it.
    */
-  potentialPerYear: 2.2,
-  potentialSd: 4,
+  potentialPerYear: 1.5,
+  potentialSd: 5,
   /** Contracts last between 1 and this many seasons. */
   maxContractYears: 5,
   /** Free agents (no team) created with the world, available on the market. */
@@ -114,7 +114,7 @@ export const ECONOMY = {
   /** Market value of a 60-OVR player in his prime. */
   valueAt60: 600_000,
   /** Value grows by this factor per OVR point (exponential). */
-  valueGrowthPerPoint: 0.19,
+  valueGrowthPerPoint: 0.15,
   /** Multiplier on value by age bracket (upper bound inclusive). */
   valueAgeFactors: [
     { maxAge: 20, factor: 1.25 },
@@ -308,4 +308,135 @@ export const FATIGUE = {
   recoveryPerRound: 11,
   /** Fitness of injured players does not drop below this. */
   minFitness: 40,
+};
+
+// ---------------------------------------------------------------------------
+// End of season: progression, retirements, youth
+// ---------------------------------------------------------------------------
+
+export const PROGRESSION = {
+  /**
+   * Share of the gap to potential closed in one season, by age (upper bound
+   * inclusive). A 19-year-old 60 OVR with 80 potential grows ~5 points.
+   */
+  growthShare: [
+    { maxAge: 21, share: 0.26 },
+    { maxAge: 24, share: 0.22 },
+    { maxAge: 27, share: 0.3 },
+  ],
+  /** Average yearly change after the peak, by age (upper bound inclusive). */
+  decline: [
+    { maxAge: 28, delta: 0 },
+    { maxAge: 29, delta: -0.5 },
+    { maxAge: 30, delta: -1.1 },
+    { maxAge: 31, delta: -1.7 },
+    { maxAge: 32, delta: -2.3 },
+    { maxAge: 33, delta: -2.9 },
+    { maxAge: 34, delta: -3.5 },
+    { maxAge: 99, delta: -4.5 },
+  ],
+  /** Random part of the yearly change (standard deviation, OVR points). */
+  noiseSd: 1.8,
+  /** Random re-evaluation of young players' potential (standard deviation). */
+  potentialDriftSd: 1.5,
+  /** Ages up to which potential can still drift. */
+  potentialDriftMaxAge: 23,
+  /**
+   * How the change is spread over attributes when declining: speed and
+   * physique fall faster, technique slower.
+   */
+  declineAttributeFactor: { pace: 1.6, physical: 1.4, shooting: 0.7, passing: 0.6, dribbling: 0.9, defending: 0.8, diving: 1, reflexes: 1.1 },
+  /** Random noise per attribute (standard deviation) in each yearly update. */
+  attributeNoiseSd: 1.2,
+};
+
+export const RETIREMENT = {
+  /** Probability of retiring at the end of the season, by age (upper bound inclusive). */
+  byAge: [
+    { maxAge: 31, p: 0 },
+    { maxAge: 32, p: 0.04 },
+    { maxAge: 33, p: 0.1 },
+    { maxAge: 34, p: 0.25 },
+    { maxAge: 35, p: 0.45 },
+    { maxAge: 36, p: 0.65 },
+    { maxAge: 37, p: 0.85 },
+    { maxAge: 99, p: 1 },
+  ],
+  /** Extra probability for players without a club (aged 30+). */
+  freeAgentBonus: 0.3,
+  /** Extra probability for weak veterans (aged 30+, OVR below this). */
+  weakOvr: 58,
+  weakBonus: 0.15,
+};
+
+export const YOUTH = {
+  /** New youth players per team per season: random in [min, max]. */
+  perTeamMin: 2,
+  perTeamMax: 3,
+  ageMin: 16,
+  ageMax: 18,
+  /**
+   * Their OVR is around (level - gap), with this spread. The level mixes the
+   * team's own level and the league average (weight below), so weak clubs
+   * slowly catch up instead of sinking forever.
+   */
+  leagueLevelWeight: 0.5,
+  ovrGap: 17,
+  ovrSd: 4,
+  /** Free agents kept available on the market after each off-season. */
+  freeAgentPool: 30,
+};
+
+// ---------------------------------------------------------------------------
+// Contracts, transfers, finances
+// ---------------------------------------------------------------------------
+
+export const CONTRACTS = {
+  /** A player's renewal request = salary demand × a personal factor in this range. */
+  askFactorMin: 0.95,
+  askFactorMax: 1.25,
+  maxYears: 5,
+  /**
+   * CPU teams renew a player whose contract expires if he is among the best
+   * `keepTopN` of the squad or young (≤ keepYoungAge); others leave with
+   * probability `releaseChance`.
+   */
+  keepTopN: 18,
+  keepYoungAge: 22,
+  releaseChance: 0.75,
+};
+
+export const TRANSFERS = {
+  /** A club asks this multiple of the market value to sell a player. */
+  buyPremium: 1.15,
+  /** The user sells at this multiple of the market value. */
+  sellFactor: 1.0,
+  /** New contracts after a transfer last this many seasons. */
+  contractYears: 3,
+  /** Roster limits for the user's team (CPU teams use GENERATION min/max). */
+  userMaxRoster: 30,
+  userMinRoster: 18,
+  /** Minimum goalkeepers every squad keeps. */
+  minGoalkeepers: 2,
+  /** CPU off-season: transfer attempts per team, random in [0, max]. */
+  cpuMaxDeals: 3,
+  /** CPU teams only buy a player at least this much better than their starter. */
+  cpuUpgradeMargin: 2,
+};
+
+export const FINANCE = {
+  /** Share of the unspent transfer budget kept for the next season. */
+  budgetCarryOver: 0.6,
+  /** Season income added to the transfer budget: incomeBase + incomePerRep2 × reputation². */
+  incomeBase: 3_000_000,
+  incomePerRep2: 1_100,
+  /** Prize money: champion gets the first value, last place the last (linear). */
+  prizeFirst: 8_000_000,
+  prizeLast: 500_000,
+  /** Wage budget never drops below payroll × this after the season. */
+  wageBudgetHeadroom: 1.08,
+  /** Wage budget also grows with reputation: at least this × reputation². */
+  wageBudgetPerRep2: 1_900,
+  /** Reputation change per table position above/below the expected one. */
+  reputationPerPosition: 0.6,
 };

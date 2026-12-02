@@ -5,6 +5,7 @@ import { playerOvr } from '../../engine/ratings';
 import { randomSeed } from '../../engine/rng';
 import type { Player } from '../../engine/types';
 import { useGameStore } from '../../store/gameStore';
+import { downloadText, saveFileName } from '../download';
 import { money } from '../format';
 import { navigate } from '../router';
 import { useTheme, type ThemeChoice } from '../theme';
@@ -16,7 +17,22 @@ function stars(x: number): string {
 
 export function Home() {
   const saves = useGameStore((s) => s.saves);
-  const { refreshSaves, loadGame, deleteSave, startNewGame } = useGameStore.getState();
+  const { refreshSaves, loadGame, deleteSave, startNewGame, exportSave, importSave } = useGameStore.getState();
+  const [importMsg, setImportMsg] = useState<string | null>(null);
+
+  const doExport = async (saveId: string) => {
+    const out = await exportSave(saveId);
+    if (out) downloadText(saveFileName(out.name), out.json);
+  };
+  const doImport = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      await importSave(await file.text());
+      setImportMsg(`Importato "${file.name}".`);
+    } catch (e) {
+      setImportMsg(`Importazione non riuscita: ${(e as Error).message}`);
+    }
+  };
   const [theme, setTheme] = useTheme();
   const [manager, setManager] = useState('');
   const [seed, setSeed] = useState(() => randomSeed());
@@ -67,9 +83,27 @@ export function Home() {
       </div>
       <p className="muted">Gestisci un club di un campionato immaginario: rosa, formazione, stagioni.</p>
 
+      <section>
+        <div className="section-head">
+          <h2>Partite salvate</h2>
+          <label className="file-button">
+            Importa da file JSON
+            <input
+              type="file"
+              accept="application/json,.json"
+              data-testid="import"
+              onChange={(e) => {
+                void doImport(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        </div>
+        {importMsg && <p className="notice">{importMsg}</p>}
+        {saves.length === 0 && <p className="muted">Nessun salvataggio in questo browser.</p>}
+      </section>
       {saves.length > 0 && (
         <section>
-          <h2>Partite salvate</h2>
           <table data-testid="saves">
             <thead>
               <tr>
@@ -99,6 +133,7 @@ export function Home() {
                     >
                       Carica
                     </button>
+                    <button onClick={() => void doExport(s.saveId)}>Esporta</button>
                     <button
                       onClick={() => {
                         if (confirm(`Eliminare "${s.saveName}"?`)) void deleteSave(s.saveId);

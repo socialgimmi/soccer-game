@@ -5,7 +5,7 @@ import { Rng } from '../rng';
 import type { GameState, Player } from '../types';
 import { buildFixtures, doubleRoundRobin } from './schedule';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export interface NewGameOptions {
   seed: string;
@@ -61,6 +61,7 @@ export function createGame(opts: NewGameOptions): GameState {
     results: {},
     history: [],
     transfers: [],
+    news: [],
   };
   // Every team starts with a sensible lineup (CPU teams also pick a formation).
   for (const team of state.teams) {

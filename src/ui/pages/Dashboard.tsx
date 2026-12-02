@@ -1,8 +1,9 @@
 import { LEAGUE } from '../../engine/config';
 import { squadOf } from '../../engine/league/game';
-import { nextRound, seasonFixtures } from '../../engine/league/round';
+import { seasonFixtures } from '../../engine/league/round';
 import { computeStandings } from '../../engine/league/standings';
 import { topScorers } from '../../engine/league/stats';
+import { expiringPlayers } from '../../engine/market/contracts';
 import { useGame } from '../../store/gameStore';
 import { FixtureRow } from '../components/FixtureRow';
 import { PlayerLink, TeamLink } from '../components/Links';
@@ -40,9 +41,28 @@ export function Dashboard() {
         <TeamLink team={team} />
       </h1>
       <p className="muted">
-        Allenatore: {game.meta.managerName} · {pos + 1}° posto, {row?.points ?? 0} punti
-        {nextRound(game) === null && ' · Stagione conclusa'}
+        Allenatore: {game.meta.managerName}
+        {row ? ` · ${pos + 1}° posto, ${row.points} punti` : ''}
+        {game.meta.phase === 'seasonOver' && ' · Campionato concluso'}
       </p>
+      {game.meta.phase === 'seasonOver' && (
+        <p className="notice" data-testid="phase-notice">
+          Il campionato è finito. Premi <b>Concludi la stagione</b> per assegnare i premi, far crescere o invecchiare i
+          giocatori e aprire la pausa estiva.
+        </p>
+      )}
+      {game.meta.phase === 'offseason' && (
+        <p className="notice" data-testid="phase-notice">
+          Pausa estiva. <a href={href('/contratti')}>Contratti da rinnovare: {expiringPlayers(game, user).length}</a> ·{' '}
+          <a href={href('/mercato')}>Mercato</a> · <a href={href('/notizie')}>Notizie della stagione</a>. Quando sei pronto,
+          premi <b>Inizia la stagione</b>.
+        </p>
+      )}
+      {game.meta.phase === 'regular' && expiringPlayers(game, user).length > 0 && (
+        <p className="muted small">
+          {expiringPlayers(game, user).length} contratti scadono a fine stagione · <a href={href('/contratti')}>Rinnovi</a>
+        </p>
+      )}
       <div className="grid">
         <section className="card">
           <h2>Prossima partita</h2>
@@ -67,6 +87,7 @@ export function Dashboard() {
         </section>
         <section className="card">
           <h2>Classifica</h2>
+          {table.length === 0 && <p className="muted">Il calendario sarà pronto all'inizio della stagione.</p>}
           <StandingsTable game={game} table={table} only={around} compact />
           <a href={href('/classifica')}>Classifica completa →</a>
         </section>

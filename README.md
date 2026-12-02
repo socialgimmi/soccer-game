@@ -29,6 +29,10 @@ src/
     match/simulate.ts  simulazione minuto per minuto
     match/prepare.ts   dalle tattiche della squadra all'input della partita
     league/            calendario, classifica, nuova partita, giornate, statistiche
+    progression/       crescita, declino e ritiri dei giocatori
+    market/            contratti (rinnovi) e trasferimenti (acquisti, cessioni, svincoli)
+    season/            fine stagione e pausa estiva (premi, vivaio, mercato CPU, nuova stagione)
+    save.ts            esportazione/importazione JSON e conversione dei vecchi salvataggi
   store/
     db.ts              IndexedDB (libreria idb): partite e indice dei salvataggi
     gameStore.ts       Zustand: partita corrente, azioni, salvataggio automatico
@@ -54,6 +58,19 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
 4. La partita viene salvata in IndexedDB dopo ogni giornata; riaprendo il browser si riparte
    dall'ultima partita aperta. "Menu principale" mostra tutti i salvataggi.
 
+5. A fine campionato **Concludi la stagione** assegna i premi (campione, capocannoniere,
+   miglior giocatore per voto medio), salva la stagione nello **Storico** e apre la pausa
+   estiva: i giocatori crescono o calano, i più anziani si ritirano, arrivano i giovani del
+   vivaio, le squadre CPU rinnovano, vendono e comprano. Le **Notizie** riassumono tutto.
+6. Nella pausa estiva rinnovi i contratti scaduti (**Contratti**: il giocatore accetta se
+   l'offerta è almeno pari alla sua richiesta e rientra nel monte ingaggi) e usi il **Mercato**
+   (acquisti entro budget e monte ingaggi, cessioni al valore di mercato a una squadra
+   interessata, svincoli). Chi non rinnovi lascia la squadra quando premi **Inizia la stagione**.
+   Rinnovi e mercato sono disponibili anche durante la stagione.
+7. **Salvataggi**: ogni nuova partita è uno slot; "Salva copia" crea un altro slot dalla
+   partita corrente; "Esporta" scarica un file JSON, che si reimporta dal menu principale
+   (sempre come nuovo slot). I salvataggi delle versioni precedenti vengono convertiti.
+
 Lo stato della partita vive nello store Zustand: il motore lo modifica sul posto e lo store
 incrementa un contatore di revisione per far ridisegnare i componenti (più economico che
 clonare alcuni MB a ogni giornata).
@@ -73,6 +90,20 @@ Tutti i parametri stanno in `src/engine/config.ts`:
 - `MATCH`: tutti i parametri della partita.
 
 - `FATIGUE`: stanchezza per partita, recupero tra le giornate, portieri.
+- `PROGRESSION`: quota del margine di crescita colmata ogni anno, declino per età, casualità.
+- `RETIREMENT`, `YOUTH`: probabilità di ritiro per età, quantità e livello dei giovani.
+- `CONTRACTS`, `TRANSFERS`, `FINANCE`: richieste di rinnovo, prezzi, limiti di rosa,
+  mercato CPU, incassi, premi, reputazione.
+
+### Equilibrio su più stagioni
+
+Il rischio principale è la deriva: se i giovani arrivano troppo forti il campionato si
+"gonfia" negli anni, se i vecchi calano troppo si sgonfia. `src/tests/season.test.ts`
+simula 4 stagioni e richiede che la forza media dei migliori 11 resti entro ±2,5 punti.
+Leve principali: `GENERATION.potentialPerYear` (potenziale dei giovani), `PROGRESSION.decline`,
+`YOUTH.ovrGap` e `YOUTH.leagueLevelWeight` (le squadre deboli recuperano col vivaio).
+Altre protezioni: nel mercato tra CPU un club non cede i suoi migliori 11, e solo una parte
+del budget non speso passa alla stagione successiva (`FINANCE.budgetCarryOver`).
 - `LINEUP.continuityBonus`: quanto l'IA preferisce confermare i titolari.
 
 ### Come avanza la stagione
@@ -127,4 +158,5 @@ Dopo una modifica lancia `npm test`: la riga `[match stats]` nel log mostra i va
 - [x] Tappa 3: calendario, classifica, avanzamento stagione
 - [x] Tappa 4: interfaccia (nuova partita, classifica, calendario, rosa, formazione, partita,
       statistiche, squadre, giocatori, tema chiaro/scuro, salvataggio automatico)
-- [ ] Tappa 5: fine stagione, progressione, contratti, mercato, salvataggi
+- [x] Tappa 5: fine stagione, progressione, ritiri, vivaio, contratti, mercato, storico,
+      slot di salvataggio, esportazione/importazione JSON

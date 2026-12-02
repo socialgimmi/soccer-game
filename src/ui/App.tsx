@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import { lastSaveId, useGameStore } from '../store/gameStore';
 import { Layout } from './components/Layout';
+import { ContractsPage } from './pages/Contracts';
 import { Dashboard } from './pages/Dashboard';
+import { HistoryPage } from './pages/History';
 import { Home } from './pages/Home';
+import { MarketPage } from './pages/Market';
 import { MatchView } from './pages/MatchView';
+import { NewsPage } from './pages/News';
 import { PlayerPage } from './pages/PlayerPage';
 import { RosterPage } from './pages/Roster';
 import { Schedule } from './pages/Schedule';
@@ -53,6 +57,14 @@ function Routes() {
       return <TacticsPage />;
     case 'statistiche':
       return <StatsPage />;
+    case 'mercato':
+      return <MarketPage />;
+    case 'contratti':
+      return <ContractsPage />;
+    case 'notizie':
+      return <NewsPage />;
+    case 'storico':
+      return <HistoryPage />;
     case 'squadra':
       return <TeamPage teamId={Number(a)} />;
     case 'giocatore':

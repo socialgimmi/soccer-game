@@ -12,7 +12,7 @@ export function StatsPage() {
   const game = useGame();
   const [tab, setTab] = useState<Tab>('marcatori');
   const seasons = [...new Set(Object.values(game.players).flatMap((p) => p.stats.map((s) => s.season)))].sort((a, b) => b - a);
-  const [season, setSeason] = useState(game.meta.season);
+  const [season, setSeason] = useState(seasons[0] ?? game.meta.season);
   const all = seasonLeaders(game, season, LEAGUE.competitionId);
   const minApps = Math.max(1, Math.floor(Math.max(0, ...all.map((r) => r.totals.appearances)) / 3));
 

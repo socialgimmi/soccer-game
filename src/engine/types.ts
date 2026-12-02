@@ -296,6 +296,18 @@ export interface TransferRecord {
 
 export type SeasonPhase = 'regular' | 'seasonOver' | 'offseason';
 
+export type NewsKind = 'award' | 'retirement' | 'transfer' | 'contract' | 'youth' | 'progression' | 'info';
+
+/** A line of the club news feed (end of season summary, market moves...). */
+export interface NewsItem {
+  season: number;
+  kind: NewsKind;
+  text: string;
+  /** Teams and players involved (used to filter and link). */
+  teamIds?: number[];
+  playerIds?: number[];
+}
+
 export interface GameMeta {
   /** Save format version, for future migrations. */
   version: number;
@@ -322,4 +334,5 @@ export interface GameState {
   results: Record<number, MatchResult>;
   history: SeasonSummary[];
   transfers: TransferRecord[];
+  news: NewsItem[];
 }

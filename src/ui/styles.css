@@ -101,7 +101,7 @@ input[type='checkbox'], input[type='radio'] { padding: 0; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 2px;
   padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--border);
 }
-.nav a { padding: 9px 10px; color: var(--fg); border-bottom: 2px solid transparent; }
+.nav a { padding: 9px 7px; font-size: 14px; color: var(--fg); border-bottom: 2px solid transparent; }
 .nav a.active { border-bottom-color: var(--accent); font-weight: 600; }
 .nav a:hover { text-decoration: none; background: var(--surface-2); }
 .nav .spacer { flex: 1; }
@@ -254,3 +254,11 @@ table.fixtures td.score-cell { width: 10%; text-align: center; font-weight: 700;
 }
 .tactics > * { min-width: 0; }
 .lists { overflow-x: auto; }
+.notice { padding: 8px 12px; border-left: 4px solid var(--accent); background: var(--surface); border-radius: 4px; }
+.finance-bar { padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+input.narrow { width: 120px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.file-button { display: inline-block; cursor: pointer; border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; background: var(--surface); }
+.file-button:hover { border-color: var(--accent); }
+.file-button input { display: none; }
+.awards { max-width: 640px; margin-bottom: 12px; }

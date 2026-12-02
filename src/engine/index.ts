@@ -9,3 +9,7 @@ export * from './ai/lineup';
 export { simulateMatch, type MatchSideInput, type MatchContext } from './match/simulate';
 export { matchTactics, sideFromTactics } from './match/prepare';
 export * from './league';
+export * from './market';
+export * from './season';
+export * from './save';
+export { developPlayer, retirementChance, expectedChange } from './progression/develop';

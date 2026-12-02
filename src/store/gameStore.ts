@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createGame } from '../engine/league/game';
 import { nextRound, playRound } from '../engine/league/round';
 import { randomSeed } from '../engine/rng';
+import { migrate, parseSave, serializeSave } from '../engine/save';
 import type { GameState, Tactics } from '../engine/types';
 import { listSaves, readGame, removeGame, writeGame, type SaveSummary } from './db';
 
@@ -62,6 +63,14 @@ interface GameStore {
   playNextRound(): Promise<number | null>;
   playToEnd(): Promise<void>;
   setTactics(tactics: Tactics): Promise<void>;
+  /** Runs an engine operation on the current game, then saves. */
+  mutate<T>(fn: (game: GameState) => T): Promise<T>;
+  /** Stores a copy of the current game in a new slot (the current one stays open). */
+  saveCopy(name: string): Promise<void>;
+  /** JSON text of a save (the current game if no id is given). */
+  exportSave(saveId?: string): Promise<{ name: string; json: string } | null>;
+  /** Imports a JSON save as a new slot. Throws SaveFormatError on bad files. */
+  importSave(json: string): Promise<string>;
   /** Saves the current game (also bumps rev). */
   save(): Promise<void>;
 }
@@ -97,7 +106,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       rememberLastSave(null);
       return false;
     }
-    set({ game, rev: get().rev + 1, error: null });
+    set({ game: migrate(game), rev: get().rev + 1, error: null });
     rememberLastSave(saveId);
     return true;
   },
@@ -153,6 +162,44 @@ export const useGameStore = create<GameStore>((set, get) => ({
       await get().save(); // auto-save after every round
     }
     set({ busy: null });
+  },
+
+  async mutate(fn) {
+    const { game } = get();
+    if (!game) throw new Error('No game loaded');
+    const out = fn(game);
+    await get().save();
+    return out;
+  },
+
+  async saveCopy(name) {
+    const { game } = get();
+    if (!game) return;
+    const copy = structuredClone(game);
+    const now = Date.now();
+    copy.meta.saveId = `save-${now.toString(36)}`;
+    copy.meta.saveName = name;
+    copy.meta.updatedAt = now;
+    await writeGame(copy, summaryOf(copy));
+    await get().refreshSaves();
+  },
+
+  async exportSave(saveId) {
+    const game = saveId ? await readGame(saveId) : get().game;
+    if (!game) return null;
+    return { name: game.meta.saveName, json: serializeSave(game) };
+  },
+
+  async importSave(json) {
+    const game = parseSave(json);
+    const now = Date.now();
+    // Always a new slot, so an import never overwrites an existing game.
+    game.meta.saveId = `save-${now.toString(36)}`;
+    game.meta.saveName = `${game.meta.saveName} (importata)`;
+    game.meta.updatedAt = now;
+    await writeGame(game, summaryOf(game));
+    await get().refreshSaves();
+    return game.meta.saveId;
   },
 
   async setTactics(tactics) {
