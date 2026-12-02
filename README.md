@@ -1,8 +1,19 @@
 # Calcio GM
 
 Prototipo di gioco manageriale di calcio nel browser, interamente lato client
-(TypeScript + Vite + React + Zustand, salvataggi in IndexedDB). Squadre,
-giocatori e nazioni sono tutti inventati.
+(TypeScript + Vite + React + Zustand, salvataggi in IndexedDB).
+
+**Club, giocatori e diritti.** I 20 club richiamano le città del massimo campionato
+italiano ma usano solo nomi geografici con suffissi generici ("Milano Club",
+"Roma Sporting"...), colori sociali e stemmi generati: nessun nome ufficiale,
+soprannome, stemma o marchio reale. Le nazionalità sono paesi reali; i nomi dei
+giocatori sono generati (nomi propri comuni + cognomi costruiti da sillabe), quindi
+le persone sono inventate. I volti sono disegnati da un generatore SVG originale
+(`ui/components/Face.tsx`). Questa è una scelta prudente, non un parere legale: prima
+di una pubblicazione commerciale conviene una verifica con un legale.
+
+Font (Inter, Barlow Condensed) e icone (lucide) sono inclusi nel bundle: nessuna chiamata
+di rete a runtime.
 
 ## Avvio
 
@@ -24,23 +35,28 @@ src/
     rng.ts             PRNG con seed (SFC32), stato salvabile, fork per partita
     ratings.ts         OVR per ruolo, valore di mercato, richieste di stipendio
     formations.ts      moduli e posizioni sul campo
-    generator/         regioni fittizie e nomi, giocatori, squadre, mondo
+    generator/         nazioni e nomi, i 20 club (team.ts), giocatori, mondo
     ai/lineup.ts       formazione automatica (CPU e pulsante "formazione automatica")
     match/simulate.ts  simulazione minuto per minuto
     match/prepare.ts   dalle tattiche della squadra all'input della partita
     league/            calendario, classifica, nuova partita, giornate, statistiche
     progression/       crescita, declino e ritiri dei giocatori
-    market/            contratti (rinnovi) e trasferimenti (acquisti, cessioni, svincoli)
-    season/            fine stagione e pausa estiva (premi, vivaio, mercato CPU, nuova stagione)
+    finance/           economia del club: biglietti, merchandising, TV, stipendi, investimenti
+    youth/             vivaio: nuovi talenti, allenamento, promozioni, stima del potenziale
+    market/            finestre, trattative (offerte, controfferte, prestiti), mercato CPU,
+                       contratti e spostamenti dei giocatori
+    season/            fine stagione e pausa estiva (premi, ritiri, giorni di mercato, nuova stagione)
     save.ts            esportazione/importazione JSON e conversione dei vecchi salvataggi
   store/
     db.ts              IndexedDB (libreria idb): partite e indice dei salvataggi
     gameStore.ts       Zustand: partita corrente, azioni, salvataggio automatico
   ui/
     App.tsx            router a hash e ripristino dell'ultima partita
-    components/        layout, tabelle ordinabili, campo, link
-    pages/             Home, Panoramica, Classifica, Calendario, Rosa, Formazione,
-                       Partita, Statistiche, Squadra, Giocatore
+    components/        layout con barra laterale, volti (Face), stemmi (Crest), bandiere (Flag),
+                       tabelle ordinabili, campo, grafici, finestra offerte
+    pages/             Home, Panoramica, Rosa, Formazione, Vivaio, Classifica, Calendario,
+                       Statistiche, Cerca giocatori, Trattative, Contratti, Finanze e stadio,
+                       Notizie, Albo d'oro, Partita, Squadra, Giocatore
   tests/               test Vitest
 ```
 
@@ -55,19 +71,34 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    prima di ogni partita (consigliato quando simuli molte giornate: tiene conto della stanchezza).
 3. **Simula prossima giornata**, **Guarda la partita** (simula la giornata e mostra la tua
    partita minuto per minuto) o **Simula fino a fine stagione**.
-4. La partita viene salvata in IndexedDB dopo ogni giornata; riaprendo il browser si riparte
+4. **Vivaio**: ogni club ha una Primavera (visibile anche per le altre squadre). I giovani si
+   allenano ogni 4 giornate con l'indirizzo che scegli (tecnica, tiro, difesa, fisico,
+   portiere): se l'indirizzo combacia con il ruolo l'OVR sale di più. Puoi promuoverli in
+   prima squadra o riportare nel vivaio i giocatori sotto i 20 anni. Il livello del centro
+   giovanile (potenziabile) migliora crescita, qualità dei nuovi talenti e precisione degli
+   osservatori (il potenziale è mostrato come intervallo stimato).
+5. **Finanze e stadio**: incassi dei biglietti (prezzo regolabile, affluenza in base a tifosi,
+   forma e prezzo), merchandising (negozi potenziabili), diritti TV e sponsor; uscite per
+   stipendi, stadio e vivaio, giornata per giornata. Puoi ampliare lo stadio (pronto la
+   stagione dopo). La società fissa un tetto al monte ingaggi in base ai ricavi.
+6. **Mercato**: finestra estiva (pausa estiva + prime 2 giornate) e invernale (giornate
+   19-21); gli svincolati si possono ingaggiare sempre. Fai offerte (prezzo + stipendio):
+   il club accetta, fa una controfferta o rifiuta; poi il giocatore valuta lo stipendio.
+   Le CPU fanno offerte per i tuoi giocatori (accetta, rifiuta o chiedi di più), ti
+   propongono i loro esuberi e trattano tra loro. Puoi mettere giocatori in lista
+   trasferimenti, venderli subito, prestarli o prenderne in prestito, e seguire giocatori
+   negli "osservati". Nella pausa estiva **Giorno di mercato** fa avanzare le trattative.
+7. La partita viene salvata in IndexedDB dopo ogni giornata; riaprendo il browser si riparte
    dall'ultima partita aperta. "Menu principale" mostra tutti i salvataggi.
 
-5. A fine campionato **Concludi la stagione** assegna i premi (campione, capocannoniere,
+8. A fine campionato **Concludi la stagione** assegna i premi (campione, capocannoniere,
    miglior giocatore per voto medio), salva la stagione nello **Storico** e apre la pausa
    estiva: i giocatori crescono o calano, i più anziani si ritirano, arrivano i giovani del
    vivaio, le squadre CPU rinnovano, vendono e comprano. Le **Notizie** riassumono tutto.
-6. Nella pausa estiva rinnovi i contratti scaduti (**Contratti**: il giocatore accetta se
+9. Nella pausa estiva rinnovi i contratti scaduti (**Contratti**: il giocatore accetta se
    l'offerta è almeno pari alla sua richiesta e rientra nel monte ingaggi) e usi il **Mercato**
-   (acquisti entro budget e monte ingaggi, cessioni al valore di mercato a una squadra
-   interessata, svincoli). Chi non rinnovi lascia la squadra quando premi **Inizia la stagione**.
-   Rinnovi e mercato sono disponibili anche durante la stagione.
-7. **Salvataggi**: ogni nuova partita è uno slot; "Salva copia" crea un altro slot dalla
+   (vedi sopra). Chi non rinnovi lascia la squadra quando premi **Inizia la stagione**.
+10. **Salvataggi**: ogni nuova partita è uno slot; "Salva copia" crea un altro slot dalla
    partita corrente; "Esporta" scarica un file JSON, che si reimporta dal menu principale
    (sempre come nuovo slot). I salvataggi delle versioni precedenti vengono convertiti.
 
@@ -92,8 +123,14 @@ Tutti i parametri stanno in `src/engine/config.ts`:
 - `FATIGUE`: stanchezza per partita, recupero tra le giornate, portieri.
 - `PROGRESSION`: quota del margine di crescita colmata ogni anno, declino per età, casualità.
 - `RETIREMENT`, `YOUTH`: probabilità di ritiro per età, quantità e livello dei giovani.
-- `CONTRACTS`, `TRANSFERS`, `FINANCE`: richieste di rinnovo, prezzi, limiti di rosa,
-  mercato CPU, incassi, premi, reputazione.
+- `CONTRACTS`, `TRANSFERS`: richieste di rinnovo, limiti di rosa.
+- `MARKET`: finestre, valutazioni dei giocatori (importanza in rosa, lista trasferimenti,
+  contratto in scadenza), soglia delle controfferte, attività delle CPU, prestiti.
+- `FINANCE`: tifosi, stadio, prezzi, TV, merchandising, costi, investimenti, premi,
+  reputazione, tetto ingaggi. La "dimensione" di un club è (reputazione/100)³ così i ricavi
+  seguono i monti ingaggi, molto diversi tra grandi e piccole.
+- `YOUTH`, `TRAINING`: talenti per stagione, età di uscita dal vivaio, effetto del livello
+  del centro giovanile e degli indirizzi di allenamento, errore degli osservatori.
 
 ### Equilibrio su più stagioni
 
@@ -102,8 +139,12 @@ Il rischio principale è la deriva: se i giovani arrivano troppo forti il campio
 simula 4 stagioni e richiede che la forza media dei migliori 11 resti entro ±2,5 punti.
 Leve principali: `GENERATION.potentialPerYear` (potenziale dei giovani), `PROGRESSION.decline`,
 `YOUTH.ovrGap` e `YOUTH.leagueLevelWeight` (le squadre deboli recuperano col vivaio).
-Altre protezioni: nel mercato tra CPU un club non cede i suoi migliori 11, e solo una parte
-del budget non speso passa alla stagione successiva (`FINANCE.budgetCarryOver`).
+Altre protezioni: nel mercato tra CPU un club non cede i suoi migliori 6
+(`MARKET.cpuProtectedTop`); la reputazione torna ogni anno un po' verso il valore della
+fascia del club (`FINANCE.reputationRegression`), così nessuno domina all'infinito; le CPU
+sopra il tetto ingaggi mettono in vendita o svincolano i contratti più pesanti.
+Simulando 10 stagioni la forza media resta stabile (±1), la prima fa 80-95 punti,
+le CPU fanno 25-35 affari a stagione e le casse restano in equilibrio.
 - `LINEUP.continuityBonus`: quanto l'IA preferisce confermare i titolari.
 
 ### Come avanza la stagione
@@ -160,3 +201,6 @@ Dopo una modifica lancia `npm test`: la riga `[match stats]` nel log mostra i va
       statistiche, squadre, giocatori, tema chiaro/scuro, salvataggio automatico)
 - [x] Tappa 5: fine stagione, progressione, ritiri, vivaio, contratti, mercato, storico,
       slot di salvataggio, esportazione/importazione JSON
+- [x] Versione 0.2: club ispirati alle città italiane, nazioni reali, economia con stadio e
+      merchandising, vivaio visibile e allenabile, mercato con finestre, trattative,
+      prestiti e CPU attive, restyling grafico con volti e stemmi generati

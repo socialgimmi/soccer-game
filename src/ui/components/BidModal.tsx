@@ -1,0 +1,148 @@
+import { useState } from 'react';
+import { clubPayroll } from '../../engine/finance/finance';
+import { acceptCounter, askingPrice, loanFee, makeBid, requestLoan, type BidOutcome } from '../../engine/market/negotiation';
+import { joiningSalary, rankInSquad, signFreeAgent } from '../../engine/market/transfers';
+import { isWindowOpen } from '../../engine/market/window';
+import { MARKET } from '../../engine/config';
+import { ageOf, playerOvr } from '../../engine/ratings';
+import type { Player } from '../../engine/types';
+import { useGame, useGameStore } from '../../store/gameStore';
+import { Ovr, RoleBadge } from './Badges';
+import { PlayerCell, TeamLink } from './Links';
+import { Modal } from './Page';
+import { money } from '../format';
+
+/** Money input in thousands of euro. */
+function MoneyInput({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
+  return (
+    <label className="field">
+      {label}
+      <span className="row">
+        <input
+          type="number"
+          min={0}
+          step={50}
+          value={Math.round(value / 1000)}
+          onChange={(e) => onChange(Math.max(0, Number(e.target.value)) * 1000)}
+          style={{ minWidth: 0, width: 150 }}
+          aria-label={label}
+        />
+        <span className="muted">k€ · {money(value)}</span>
+      </span>
+    </label>
+  );
+}
+
+export function BidModal({ player, onClose }: { player: Player; onClose: () => void }) {
+  const game = useGame();
+  const { mutate, notify } = useGameStore.getState();
+  const userId = game.meta.userTeamId;
+  const user = game.teams[userId];
+  const free = player.teamId === null;
+  const ask = askingPrice(game, player);
+  const salaryAsk = joiningSalary(game, player, userId);
+  const [fee, setFee] = useState(free ? 0 : Math.round(player.value / 50_000) * 50_000);
+  const [salary, setSalary] = useState(salaryAsk);
+  const [outcome, setOutcome] = useState<BidOutcome | null>(null);
+  const open = isWindowOpen(game);
+  const loanable = !free && !player.loan && player.squad === 'senior' && rankInSquad(game, player) > MARKET.loanMinRank;
+
+  const finish = (o: BidOutcome) => {
+    setOutcome(o);
+    if (o.result === 'done') {
+      notify(`${player.firstName} ${player.lastName} è un nuovo giocatore della tua squadra!`);
+      onClose();
+    }
+  };
+  const submit = async () => {
+    if (free) {
+      const r = await mutate((g) => signFreeAgent(g, userId, player.id, salary));
+      if (r.ok) {
+        notify(`${player.firstName} ${player.lastName} ingaggiato.`);
+        onClose();
+      } else setOutcome({ result: 'rejected', reason: r.reason });
+      return;
+    }
+    finish(await mutate((g) => makeBid(g, player.id, fee, salary)));
+  };
+  const accept = async () => {
+    if (!outcome || outcome.result === 'rejected' || outcome.result === 'done') return;
+    const newSalary = outcome.result === 'salary' ? Math.max(salary, outcome.salaryAsk) : salary;
+    setSalary(newSalary);
+    finish(await mutate((g) => acceptCounter(g, outcome.offer.id, newSalary)));
+  };
+  const loan = async () => {
+    const r = await mutate((g) => requestLoan(g, player.id));
+    notify(r.message, r.ok ? 'ok' : 'err');
+    if (r.ok) onClose();
+  };
+
+  return (
+    <Modal title={free ? 'Ingaggia svincolato' : 'Fai un’offerta'} onClose={onClose}>
+      <div className="row">
+        <PlayerCell game={game} player={player} size={52} sub={<span>{ageOf(player, game.meta.season)} anni</span>} />
+        <span className="spacer" />
+        <RoleBadge role={player.role} />
+        <Ovr value={playerOvr(player)} />
+      </div>
+      <dl className="kv">
+        {!free && (
+          <>
+            <dt>Squadra</dt>
+            <dd>
+              <TeamLink team={game.teams[player.teamId!]} plain />
+            </dd>
+            <dt>Valore di mercato</dt>
+            <dd>{money(player.value)}</dd>
+            <dt>Richiesta del club</dt>
+            <dd>{money(ask)}</dd>
+          </>
+        )}
+        <dt>Stipendio richiesto</dt>
+        <dd>{money(salaryAsk)} / anno</dd>
+        <dt>Tua cassa</dt>
+        <dd>{money(user.finances.cash)}</dd>
+        <dt>Monte ingaggi</dt>
+        <dd>
+          {money(clubPayroll(game, userId))} / {money(user.finances.wageBudget)}
+        </dd>
+      </dl>
+      {!open && !free && <div className="notice warn">Il mercato è chiuso: puoi ingaggiare solo svincolati.</div>}
+      <div className="form-row">
+        {!free && <MoneyInput label="Prezzo offerto" value={fee} onChange={setFee} />}
+        <MoneyInput label="Stipendio annuo offerto" value={salary} onChange={setSalary} />
+      </div>
+      {outcome && outcome.result === 'rejected' && <div className="notice err">{outcome.reason}</div>}
+      {outcome && outcome.result === 'countered' && (
+        <div className="notice warn">
+          Il club non accetta, ma chiede <b>{money(outcome.counterFee)}</b>.
+        </div>
+      )}
+      {outcome && outcome.result === 'salary' && (
+        <div className="notice warn">
+          Accordo con il club! Il giocatore però chiede <b>{money(outcome.salaryAsk)}</b> l'anno.
+        </div>
+      )}
+      <div className="row" style={{ justifyContent: 'flex-end' }}>
+        {loanable && open && (
+          <button onClick={() => void loan()} title={`Prestito fino a fine stagione, costo ${money(loanFee(player))}`}>
+            Chiedi in prestito ({money(loanFee(player))})
+          </button>
+        )}
+        <span className="spacer" />
+        <button className="btn-ghost" onClick={onClose}>
+          Annulla
+        </button>
+        {outcome && (outcome.result === 'countered' || outcome.result === 'salary') ? (
+          <button className="btn-primary" onClick={() => void accept()} data-testid="accept-counter">
+            {outcome.result === 'countered' ? `Accetta ${money(outcome.counterFee)}` : `Accetta stipendio ${money(outcome.salaryAsk)}`}
+          </button>
+        ) : (
+          <button className="btn-primary" disabled={!open && !free} onClick={() => void submit()} data-testid="send-bid">
+            {free ? 'Ingaggia' : 'Invia offerta'}
+          </button>
+        )}
+      </div>
+    </Modal>
+  );
+}

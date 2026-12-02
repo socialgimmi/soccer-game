@@ -1,14 +1,21 @@
+import { Download, Monitor, Moon, Play, RefreshCw, Sun, Trash2, Upload } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { autoTactics } from '../../engine/ai/lineup';
+import { LEAGUE } from '../../engine/config';
 import { generateWorld } from '../../engine/generator/world';
 import { playerOvr } from '../../engine/ratings';
 import { randomSeed } from '../../engine/rng';
 import type { Player } from '../../engine/types';
 import { useGameStore } from '../../store/gameStore';
+import { Crest } from '../components/Crest';
+import { Face } from '../components/Face';
+import { Card } from '../components/Page';
 import { downloadText, saveFileName } from '../download';
-import { money } from '../format';
+import { money, seasonLabel } from '../format';
 import { navigate } from '../router';
-import { useTheme, type ThemeChoice } from '../theme';
+import { useTheme } from '../theme';
+
+const TIER_LABEL: Record<number, string> = { 1: 'Big', 2: 'Ambiziosa', 3: 'Media', 4: 'Provinciale' };
 
 function stars(x: number): string {
   const n = Math.max(1, Math.min(5, Math.round(x)));
@@ -18,8 +25,41 @@ function stars(x: number): string {
 export function Home() {
   const saves = useGameStore((s) => s.saves);
   const { refreshSaves, loadGame, deleteSave, startNewGame, exportSave, importSave } = useGameStore.getState();
+  const [theme, setTheme] = useTheme();
+  const [manager, setManager] = useState('');
+  const [seed, setSeed] = useState(() => randomSeed());
+  const [teamId, setTeamId] = useState<number | null>(null);
+  const [starting, setStarting] = useState(false);
   const [importMsg, setImportMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    void refreshSaves();
+  }, [refreshSaves]);
+
+  // The world depends only on the seed: preview it to choose a team.
+  const preview = useMemo(() => {
+    const world = generateWorld(seed.trim() || 'vuoto');
+    const rows = world.teams.map((t) => {
+      const squad = Object.values(world.players).filter((p) => p.teamId === t.id && p.squad === 'senior');
+      const xi = autoTactics(squad, '4-4-2', true)
+        .lineup.map((id) => world.players[id!])
+        .filter((p): p is Player => !!p);
+      const ovr = xi.reduce((s, p) => s + playerOvr(p), 0) / xi.length;
+      const star = [...squad].sort((a, b) => playerOvr(b) - playerOvr(a))[0];
+      return { team: t, ovr, star };
+    });
+    const ovrs = rows.map((r) => r.ovr);
+    const min = Math.min(...ovrs);
+    const max = Math.max(...ovrs);
+    return { season: world.season, rows: rows.map((r) => ({ ...r, stars: 1 + (4 * (r.ovr - min)) / Math.max(1, max - min) })) };
+  }, [seed]);
+
+  const start = async () => {
+    if (teamId === null) return;
+    setStarting(true);
+    await startNewGame({ seed: seed.trim() || randomSeed(), managerName: manager, userTeamId: teamId });
+    navigate('/');
+  };
   const doExport = async (saveId: string) => {
     const out = await exportSave(saveId);
     if (out) downloadText(saveFileName(out.name), out.json);
@@ -33,189 +73,154 @@ export function Home() {
       setImportMsg(`Importazione non riuscita: ${(e as Error).message}`);
     }
   };
-  const [theme, setTheme] = useTheme();
-  const [manager, setManager] = useState('');
-  const [seed, setSeed] = useState(() => randomSeed());
-  const [teamId, setTeamId] = useState<number | null>(null);
-  const [starting, setStarting] = useState(false);
-
-  useEffect(() => {
-    void refreshSaves();
-  }, [refreshSaves]);
-
-  // The world depends only on the seed: preview it to choose a team.
-  const preview = useMemo(() => {
-    const world = generateWorld(seed.trim() || 'vuoto');
-    const rows = world.teams.map((t) => {
-      const squad = Object.values(world.players).filter((p) => p.teamId === t.id);
-      const lineup = autoTactics(squad, '4-4-2', true).lineup;
-      const xi = lineup.map((id) => world.players[id!]).filter((p): p is Player => !!p);
-      const ovr = xi.reduce((s, p) => s + playerOvr(p), 0) / xi.length;
-      return { team: t, ovr, size: squad.length };
-    });
-    const ovrs = rows.map((r) => r.ovr);
-    const min = Math.min(...ovrs);
-    const max = Math.max(...ovrs);
-    return rows
-      .map((r) => ({ ...r, stars: 1 + (4 * (r.ovr - min)) / Math.max(1, max - min) }))
-      .sort((a, b) => a.team.name.localeCompare(b.team.name));
-  }, [seed]);
-
-  const start = async () => {
-    if (teamId === null) return;
-    setStarting(true);
-    await startNewGame({ seed: seed.trim() || randomSeed(), managerName: manager, userTeamId: teamId });
-    navigate('/');
-  };
+  const selected = preview.rows.find((r) => r.team.id === teamId);
 
   return (
-    <main className="page home">
-      <div className="home-head">
-        <h1>Calcio GM</h1>
-        <label className="theme-select">
-          Tema{' '}
-          <select value={theme} onChange={(e) => setTheme(e.target.value as ThemeChoice)} aria-label="Tema">
-            <option value="system">Sistema</option>
-            <option value="light">Chiaro</option>
-            <option value="dark">Scuro</option>
-          </select>
-        </label>
-      </div>
-      <p className="muted">Gestisci un club di un campionato immaginario: rosa, formazione, stagioni.</p>
-
-      <section>
-        <div className="section-head">
-          <h2>Partite salvate</h2>
-          <label className="file-button">
-            Importa da file JSON
-            <input
-              type="file"
-              accept="application/json,.json"
-              data-testid="import"
-              onChange={(e) => {
-                void doImport(e.target.files?.[0]);
-                e.target.value = '';
-              }}
-            />
-          </label>
+    <div className="landing">
+      <div className="landing-hero">
+        <div style={{ flex: 1, minWidth: 280 }}>
+          <span className="chip green" style={{ marginBottom: 14 }}>
+            Manageriale di calcio · {LEAGUE.name}
+          </span>
+          <h1>
+            CALCIO<span>GM</span>
+          </h1>
+          <p>Prendi le redini di un club: costruisci la rosa, scopri talenti nel vivaio, tratta sul mercato, fai crescere lo stadio e conquista lo scudetto, stagione dopo stagione.</p>
         </div>
-        {importMsg && <p className="notice">{importMsg}</p>}
-        {saves.length === 0 && <p className="muted">Nessun salvataggio in questo browser.</p>}
-      </section>
-      {saves.length > 0 && (
-        <section>
-          <table data-testid="saves">
-            <thead>
-              <tr>
-                <th>Salvataggio</th>
-                <th>Squadra</th>
-                <th>Stagione</th>
-                <th>Ultima modifica</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {saves.map((s) => (
-                <tr key={s.saveId}>
-                  <td>{s.saveName}</td>
-                  <td>{s.teamName}</td>
-                  <td>
-                    {s.season} · {s.nextRound === null ? 'conclusa' : `giornata ${s.nextRound}`}
-                  </td>
-                  <td>{new Date(s.updatedAt).toLocaleString('it-IT')}</td>
-                  <td className="row-actions">
-                    <button
-                      className="primary"
-                      onClick={async () => {
-                        await loadGame(s.saveId);
-                        navigate('/');
-                      }}
-                    >
-                      Carica
-                    </button>
-                    <button onClick={() => void doExport(s.saveId)}>Esporta</button>
-                    <button
-                      onClick={() => {
-                        if (confirm(`Eliminare "${s.saveName}"?`)) void deleteSave(s.saveId);
-                      }}
-                    >
-                      Elimina
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-
-      <section>
-        <h2>Nuova partita</h2>
-        <div className="form-row">
-          <label>
-            Nome dell'allenatore
-            <input value={manager} onChange={(e) => setManager(e.target.value)} placeholder="Allenatore" maxLength={40} />
-          </label>
-          <label>
-            Seed (opzionale)
-            <span className="inline">
-              <input value={seed} onChange={(e) => setSeed(e.target.value)} maxLength={40} data-testid="seed" />
-              <button type="button" onClick={() => setSeed(randomSeed())} title="Nuovo seed casuale">
-                ↻
-              </button>
-            </span>
-          </label>
+        <div className="row" style={{ gap: 4 }}>
+          {preview.rows.slice(0, 6).map((r) => (
+            <Crest key={r.team.id} team={r.team} size={44} />
+          ))}
         </div>
-        <p className="muted">Lo stesso seed genera sempre le stesse squadre e gli stessi giocatori. Scegli il tuo club:</p>
-        <div className="table-wrap">
-          <table data-testid="team-choice">
-            <thead>
-              <tr>
-                <th />
-                <th>Squadra</th>
-                <th>Forza</th>
-                <th className="num">Giocatori</th>
-                <th className="num">Budget trasferimenti</th>
-                <th className="num">Monte ingaggi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {preview.map(({ team, stars: st, size }) => (
-                <tr
-                  key={team.id}
-                  className={`clickable ${teamId === team.id ? 'selected' : ''}`}
-                  onClick={() => setTeamId(team.id)}
-                >
-                  <td>
-                    <input
-                      type="radio"
-                      name="team"
-                      checked={teamId === team.id}
-                      onChange={() => setTeamId(team.id)}
-                      aria-label={team.name}
-                    />
-                  </td>
-                  <td>
-                    <span className="swatch" style={{ background: team.colors[0], borderColor: team.colors[1] }} />
-                    {team.name}
-                  </td>
-                  <td className="stars" title={`${st.toFixed(1)} / 5`}>
-                    {stars(st)}
-                  </td>
-                  <td className="num">{size}</td>
-                  <td className="num">{money(team.finances.transferBudget)}</td>
-                  <td className="num">{money(team.finances.wageBudget)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p>
-          <button className="primary big" disabled={teamId === null || starting} onClick={() => void start()}>
-            {starting ? 'Creazione…' : 'Inizia la stagione'}
+        <div className="theme-row tabs" role="group" aria-label="Tema">
+          <button className={theme === 'light' ? 'active' : ''} onClick={() => setTheme('light')} aria-label="Tema chiaro">
+            <Sun size={15} />
           </button>
-        </p>
-      </section>
-    </main>
+          <button className={theme === 'system' ? 'active' : ''} onClick={() => setTheme('system')} aria-label="Tema di sistema">
+            <Monitor size={15} />
+          </button>
+          <button className={theme === 'dark' ? 'active' : ''} onClick={() => setTheme('dark')} aria-label="Tema scuro">
+            <Moon size={15} />
+          </button>
+        </div>
+      </div>
+
+      <div className="landing-body">
+        <Card
+          title="Partite salvate"
+          action={
+            <label className="row" style={{ cursor: 'pointer', fontWeight: 600, fontSize: 14 }}>
+              <Upload size={15} /> Importa JSON
+              <input
+                type="file"
+                accept="application/json,.json"
+                data-testid="import"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  void doImport(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          }
+          flush
+        >
+          {importMsg && <div className="notice" style={{ margin: '0 18px 12px' }}>{importMsg}</div>}
+          {saves.length === 0 ? (
+            <div className="empty">Nessun salvataggio in questo browser. Inizia una nuova carriera qui sotto.</div>
+          ) : (
+            <div className="table-wrap">
+              <table data-testid="saves">
+                <tbody>
+                  {saves.map((s) => (
+                    <tr key={s.saveId}>
+                      <td>
+                        <b>{s.saveName}</b>
+                        <div className="muted small">{s.teamName}</div>
+                      </td>
+                      <td>
+                        Stagione {seasonLabel(s.season)} · {s.nextRound === null ? 'pausa o fine campionato' : `giornata ${s.nextRound}`}
+                      </td>
+                      <td className="muted small">{new Date(s.updatedAt).toLocaleString('it-IT')}</td>
+                      <td className="actions">
+                        <div>
+                          <button
+                            className="btn-primary btn-sm"
+                            onClick={async () => {
+                              await loadGame(s.saveId);
+                              navigate('/');
+                            }}
+                          >
+                            <Play size={13} /> Carica
+                          </button>
+                          <button className="btn-sm" onClick={() => void doExport(s.saveId)} title="Esporta JSON">
+                            <Download size={13} /> Esporta
+                          </button>
+                          <button
+                            className="btn-sm btn-danger"
+                            onClick={() => {
+                              if (confirm(`Eliminare "${s.saveName}"?`)) void deleteSave(s.saveId);
+                            }}
+                            aria-label="Elimina"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+
+        <Card title="Nuova carriera">
+          <div className="form-row" style={{ marginBottom: 14 }}>
+            <label className="field">
+              Nome dell'allenatore
+              <input value={manager} onChange={(e) => setManager(e.target.value)} placeholder="Allenatore" maxLength={40} />
+            </label>
+            <label className="field">
+              Seed del mondo (facoltativo)
+              <span className="row">
+                <input value={seed} onChange={(e) => setSeed(e.target.value)} maxLength={40} data-testid="seed" />
+                <button type="button" className="icon-btn" onClick={() => setSeed(randomSeed())} title="Nuovo seed casuale" aria-label="Nuovo seed casuale">
+                  <RefreshCw size={16} />
+                </button>
+              </span>
+            </label>
+            <span className="spacer" />
+            <div className="row" style={{ alignSelf: 'flex-end' }}>
+              {selected && (
+                <span className="row muted small">
+                  <Face player={selected.star} season={preview.season} colors={selected.team.colors} size={34} /> Stella: {selected.star.firstName} {selected.star.lastName} ({playerOvr(selected.star)})
+                </span>
+              )}
+              <button className="btn-primary btn-lg" disabled={teamId === null || starting} onClick={() => void start()} data-testid="start">
+                {starting ? 'Creazione…' : 'Inizia la carriera'}
+              </button>
+            </div>
+          </div>
+          <p className="muted small">Lo stesso seed genera sempre gli stessi giocatori. Scegli il tuo club:</p>
+          <div className="club-grid" data-testid="team-choice">
+            {preview.rows.map(({ team, stars: st }) => (
+              <button key={team.id} className={`club-option ${teamId === team.id ? 'selected' : ''}`} onClick={() => setTeamId(team.id)} aria-pressed={teamId === team.id}>
+                <Crest team={team} size={42} />
+                <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                  <span className="co-name">{team.name}</span>
+                  <span className="stars" title={`Forza ${st.toFixed(1)} / 5`}>
+                    {stars(st)}
+                  </span>
+                  <span className="co-sub">
+                    {TIER_LABEL[team.tier]} · cassa {money(team.finances.cash)}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </Card>
+      </div>
+    </div>
   );
 }

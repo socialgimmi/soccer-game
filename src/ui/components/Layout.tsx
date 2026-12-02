@@ -200,7 +200,7 @@ export function Layout({ children }: { children: ReactNode }) {
             {phase === 'offseason' ? 'Pausa estiva' : round === null ? 'Campionato concluso' : `Giornata ${round}/${rounds}`}
           </span>
           <span className={`chip ${window.open ? 'green' : 'dim'}`} title={window.info}>
-            {window.open ? `Mercato ${window.name} aperto` : 'Mercato chiuso'}
+            {window.open ? `Mercato ${window.name === 'estiva' ? 'estivo' : 'invernale'} aperto` : 'Mercato chiuso'}
           </span>
           <a className="chip" href={href('/finanze')} title="Cassa del club">
             <Banknote size={14} /> {money(team.finances.cash)}

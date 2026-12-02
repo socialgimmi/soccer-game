@@ -11,12 +11,12 @@ export function Flag({ regionId, size = 18, title = true }: { regionId: string; 
   const H = 20;
   const ratios = f.ratios ?? f.stripes.map(() => 1);
   const total = ratios.reduce((a, b) => a + b, 0);
-  let pos = 0;
+  const span = f.dir === 'h' ? H : W;
+  const starts = ratios.map((_, i) => (span * ratios.slice(0, i).reduce((a, b) => a + b, 0)) / total);
   const stripes = f.stripes.map((c, i) => {
-    const len = ((f.dir === 'h' ? H : W) * ratios[i]) / total;
-    const r = f.dir === 'h' ? <rect key={i} x={0} y={pos} width={W} height={len + 0.2} fill={c} /> : <rect key={i} x={pos} y={0} width={len + 0.2} height={H} fill={c} />;
-    pos += len;
-    return r;
+    const pos = starts[i];
+    const len = (span * ratios[i]) / total;
+    return f.dir === 'h' ? <rect key={i} x={0} y={pos} width={W} height={len + 0.2} fill={c} /> : <rect key={i} x={pos} y={0} width={len + 0.2} height={H} fill={c} />;
   });
   const sc = f.symbolColor ?? '#ffffff';
   let symbol = null;

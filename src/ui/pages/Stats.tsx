@@ -3,8 +3,11 @@ import { LEAGUE } from '../../engine/config';
 import { seasonLeaders, type LeaderRow } from '../../engine/league/stats';
 import { playerOvr } from '../../engine/ratings';
 import { useGame } from '../../store/gameStore';
-import { PlayerLink, TeamLink } from '../components/Links';
+import { Ovr, RoleBadge } from '../components/Badges';
+import { PlayerCell, TeamLink } from '../components/Links';
+import { PageHead } from '../components/Page';
 import { SortableTable, type Column } from '../components/SortableTable';
+import { seasonLabel } from '../format';
 
 type Tab = 'marcatori' | 'assist' | 'voti' | 'portieri' | 'disciplina';
 
@@ -26,10 +29,10 @@ export function StatsPage() {
 
   const t = (r: LeaderRow) => r.totals;
   const common: Column<LeaderRow>[] = [
-    { key: 'name', label: 'Giocatore', sort: (r) => r.player.lastName, render: (r) => <PlayerLink player={r.player} /> },
-    { key: 'role', label: 'Ruolo', sort: (r) => r.player.role, render: (r) => <span className={`role role-${r.player.role}`}>{r.player.role}</span> },
-    { key: 'team', label: 'Squadra', sort: (r) => game.teams[r.teamId].name, render: (r) => <TeamLink team={game.teams[r.teamId]} short /> },
-    { key: 'ovr', label: 'OVR', numeric: true, sort: (r) => playerOvr(r.player), render: (r) => playerOvr(r.player) },
+    { key: 'name', label: 'Giocatore', sort: (r) => r.player.lastName, render: (r) => <PlayerCell game={game} player={r.player} size={30} /> },
+    { key: 'role', label: 'Ruolo', sort: (r) => r.player.role, render: (r) => <RoleBadge role={r.player.role} /> },
+    { key: 'team', label: 'Squadra', sort: (r) => game.teams[r.teamId].name, render: (r) => <TeamLink team={game.teams[r.teamId]} short size={18} /> },
+    { key: 'ovr', label: 'OVR', numeric: true, sort: (r) => playerOvr(r.player), render: (r) => <Ovr value={playerOvr(r.player)} /> },
     { key: 'apps', label: 'PG', title: 'Presenze', numeric: true, sort: (r) => t(r).appearances, render: (r) => t(r).appearances },
     { key: 'min', label: 'Min', numeric: true, sort: (r) => t(r).minutes, render: (r) => t(r).minutes },
   ];
@@ -59,7 +62,7 @@ export function StatsPage() {
 
   return (
     <>
-      <h1>Statistiche</h1>
+      <PageHead eyebrow="Campionato" title="Statistiche" />
       <div className="toolbar">
         <div className="tabs">
           {(['marcatori', 'assist', 'voti', 'portieri', 'disciplina'] as Tab[]).map((x) => (
@@ -71,12 +74,13 @@ export function StatsPage() {
         <select value={season} onChange={(e) => setSeason(Number(e.target.value))} aria-label="Stagione">
           {(seasons.length ? seasons : [game.meta.season]).map((s) => (
             <option key={s} value={s}>
-              {s}/{String(s + 1).slice(2)}
+              {seasonLabel(s)}
             </option>
           ))}
         </select>
         {tab === 'voti' && <span className="muted small">Minimo {minApps} presenze</span>}
       </div>
+      <div className="card flush">
       <SortableTable
         key={tab}
         rows={rows}
@@ -86,6 +90,7 @@ export function StatsPage() {
         rowClass={(r) => (r.teamId === game.meta.userTeamId ? 'user-row' : undefined)}
         testId="stats"
       />
+      </div>
     </>
   );
 }

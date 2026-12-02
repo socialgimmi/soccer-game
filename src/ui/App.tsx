@@ -3,10 +3,12 @@ import { lastSaveId, useGameStore } from '../store/gameStore';
 import { Layout } from './components/Layout';
 import { ContractsPage } from './pages/Contracts';
 import { Dashboard } from './pages/Dashboard';
+import { FinancesPage } from './pages/Finances';
 import { HistoryPage } from './pages/History';
 import { Home } from './pages/Home';
 import { MarketPage } from './pages/Market';
 import { MatchView } from './pages/MatchView';
+import { NegotiationsPage } from './pages/Negotiations';
 import { NewsPage } from './pages/News';
 import { PlayerPage } from './pages/PlayerPage';
 import { RosterPage } from './pages/Roster';
@@ -15,6 +17,7 @@ import { Standings } from './pages/Standings';
 import { StatsPage } from './pages/Stats';
 import { TacticsPage } from './pages/Tactics';
 import { TeamPage } from './pages/TeamPage';
+import { YouthPage } from './pages/Youth';
 import { useRoute } from './router';
 import { useTheme } from './theme';
 
@@ -33,7 +36,7 @@ export function App() {
       .finally(() => setRestoring(false));
   }, []);
 
-  if (restoring) return <main className="page">Caricamento della partita salvata…</main>;
+  if (restoring) return <main className="content">Caricamento della partita salvata…</main>;
   if (!game) return <Home />;
   return (
     <Layout>
@@ -61,6 +64,12 @@ function Routes() {
       return <MarketPage />;
     case 'contratti':
       return <ContractsPage />;
+    case 'trattative':
+      return <NegotiationsPage />;
+    case 'vivaio':
+      return <YouthPage />;
+    case 'finanze':
+      return <FinancesPage />;
     case 'notizie':
       return <NewsPage />;
     case 'storico':
