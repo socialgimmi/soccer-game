@@ -29,12 +29,34 @@ src/
     match/simulate.ts  simulazione minuto per minuto
     match/prepare.ts   dalle tattiche della squadra all'input della partita
     league/            calendario, classifica, nuova partita, giornate, statistiche
-  store/               Zustand + IndexedDB (Tappa 4-5)
-  ui/                  pagine React
+  store/
+    db.ts              IndexedDB (libreria idb): partite e indice dei salvataggi
+    gameStore.ts       Zustand: partita corrente, azioni, salvataggio automatico
+  ui/
+    App.tsx            router a hash e ripristino dell'ultima partita
+    components/        layout, tabelle ordinabili, campo, link
+    pages/             Home, Panoramica, Classifica, Calendario, Rosa, Formazione,
+                       Partita, Statistiche, Squadra, Giocatore
   tests/               test Vitest
 ```
 
 ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store/`.
+
+## Come si gioca
+
+1. Nella schermata iniziale scegli nome, seed (facoltativo) e una delle 20 squadre.
+2. **Formazione**: scegli il modulo, clicca un ruolo sul campo e poi un giocatore per
+   scambiarli. Il numero sotto il nome è il rendimento nel ruolo (in rosso se fuori ruolo).
+   "Formazione automatica" sceglie i migliori; la casella "Aggiorna automaticamente" lo fa
+   prima di ogni partita (consigliato quando simuli molte giornate: tiene conto della stanchezza).
+3. **Simula prossima giornata**, **Guarda la partita** (simula la giornata e mostra la tua
+   partita minuto per minuto) o **Simula fino a fine stagione**.
+4. La partita viene salvata in IndexedDB dopo ogni giornata; riaprendo il browser si riparte
+   dall'ultima partita aperta. "Menu principale" mostra tutti i salvataggi.
+
+Lo stato della partita vive nello store Zustand: il motore lo modifica sul posto e lo store
+incrementa un contatore di revisione per far ridisegnare i componenti (più economico che
+clonare alcuni MB a ogni giornata).
 
 ## Bilanciamento
 
@@ -103,5 +125,6 @@ Dopo una modifica lancia `npm test`: la riga `[match stats]` nel log mostra i va
 - [x] Tappa 1: tipi, RNG, generatore di giocatori e squadre, test
 - [x] Tappa 2: formazione automatica, simulatore di partita + test statistico
 - [x] Tappa 3: calendario, classifica, avanzamento stagione
-- [ ] Tappa 4: interfaccia
+- [x] Tappa 4: interfaccia (nuova partita, classifica, calendario, rosa, formazione, partita,
+      statistiche, squadre, giocatori, tema chiaro/scuro, salvataggio automatico)
 - [ ] Tappa 5: fine stagione, progressione, contratti, mercato, salvataggi
