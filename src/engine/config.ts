@@ -14,17 +14,8 @@ import type { AttributeKey, FormationId, Role } from './types';
 // ---------------------------------------------------------------------------
 
 export const LEAGUE = {
-  /** Number of teams in the single league. */
-  numTeams: 20,
-  /** Id and display name of the (only) league competition. */
-  competitionId: 'lega',
-  name: 'Campionato Nazionale',
   /** First season of a new game. */
   startSeason: 2027,
-  /** Region of the league: most players are born there. */
-  homeRegionId: 'it',
-  /** Share of players born in the home country. */
-  homeRegionShare: 0.55,
 };
 
 export const GENERATION = {
@@ -71,8 +62,8 @@ export const GENERATION = {
   potentialSd: 5,
   /** Contracts last between 1 and this many seasons. */
   maxContractYears: 5,
-  /** Free agents (no team) created with the world, available on the market. */
-  freeAgents: 30,
+  /** Free agents created with the world for each league, at that league's level. */
+  freeAgentsPerLeague: 8,
   /** Free agents are about this many OVR points below the weakest team. */
   freeAgentOvrGap: 4,
   /** Reputation (0-100) of the weakest and strongest team. */
@@ -143,6 +134,17 @@ export const ECONOMY = {
   minSalary: 60_000,
   /** Older players ask for a bit more relative to their level. */
   salaryVeteranBonus: 0.15,
+  /**
+   * League economy (LeagueDef.econ, 1 = Serie A) applied to wages and values
+   * with a softer curve: factor = econ ^ exponent. A Premier club pays wages
+   * ×1.67 of a Serie A club for the same player, a Serie C club ×0.18.
+   */
+  wageEconExponent: 0.8,
+  valueEconExponent: 0.6,
+  /** Ticket prices follow the league economy even more softly. */
+  ticketEconExponent: 0.45,
+  /** Floor for yearly salaries in the poorest leagues. */
+  absoluteMinSalary: 20_000,
 };
 
 // ---------------------------------------------------------------------------
@@ -369,6 +371,8 @@ export const RETIREMENT = {
   ],
   /** Extra probability for players without a club (aged 30+). */
   freeAgentBonus: 0.3,
+  /** Free agents unsigned for over a season leave professional football with this probability. */
+  idleFreeAgentExit: 0.6,
   /** Extra probability for weak veterans (aged 30+, OVR below this). */
   weakOvr: 58,
   weakBonus: 0.15,
@@ -376,12 +380,12 @@ export const RETIREMENT = {
 
 export const YOUTH = {
   /** New academy players per team per season: random in [min, max], +1 at level 4-5. */
-  perTeamMin: 2,
-  perTeamMax: 3,
+  perTeamMin: 1,
+  perTeamMax: 2,
   ageMin: 15,
   ageMax: 17,
   /** Academy players at world creation. */
-  initialSize: 7,
+  initialSize: 5,
   /** Maximum academy squad size (the weakest prospects are released). */
   squadMax: 14,
   /** Academy players reaching this age must join the first team or leave. */
@@ -397,8 +401,8 @@ export const YOUTH = {
   /** Academy level effect on new players: OVR and potential per level above 1. */
   levelOvrBonus: 1,
   levelPotentialBonus: 1,
-  /** Free agents kept available on the market after each off-season. */
-  freeAgentPool: 30,
+  /** Free agents kept available on the market after each off-season, per league. */
+  freeAgentPoolPerLeague: 8,
 };
 
 /** In-season training of academy players. */
@@ -456,11 +460,11 @@ export const TRANSFERS = {
 
 /** Transfer market: windows, negotiations, CPU behaviour. */
 export const MARKET = {
-  /** The summer window stays open for the first rounds of the season. */
+  /** The summer window stays open for the first matchdays of the season (global calendar). */
   summerTailRounds: 2,
-  /** Winter window: open before playing these rounds (inclusive). */
-  winterFrom: 19,
-  winterTo: 21,
+  /** Winter window: open before playing these matchdays (inclusive, global calendar of 46 days). */
+  winterFrom: 23,
+  winterTo: 26,
   /** Market days in the off-season played automatically when the season ends. */
   offseasonAutoDays: 3,
   /** Pending offers expire after this many market days. */
@@ -587,6 +591,45 @@ export const FINANCE = {
   /** Initial cash = cashBase + cashPerSize × size. */
   cashBase: 4_000_000,
   cashPerSize: 26_000_000,
+
+  // --- Season tickets ----------------------------------------------------------
+  /** Reference season-ticket price = this many home-game tickets. */
+  seasonTicketGames: 14,
+  /** Most of the stadium that can be sold as season tickets. */
+  seasonTicketMaxShare: 0.65,
+  /** Share of the ticket demand buying a season ticket at the reference price. */
+  seasonTicketShare: 0.45,
+  seasonTicketElasticity: 1.6,
+
+  // --- Sponsors ----------------------------------------------------------------
+  /** Main sponsor money per season = sponsorPerSize × size × econ (+ base), with offers ±. */
+  sponsorBase: 300_000,
+  sponsorPerSize: 9_000_000,
+  /** Offers made each summer to clubs without a running contract. */
+  sponsorOffers: 3,
+
+  // --- Bank loans ----------------------------------------------------------------
+  /** Most a club can borrow = this share of its expected season revenue. */
+  loanMaxShare: 0.5,
+  /** Yearly interest rate, higher for clubs already in debt. */
+  loanRate: 0.06,
+  loanRateDebt: 0.11,
+  /** Loans are repaid in this many seasons. */
+  loanSeasons: 3,
+
+  // --- Training centre -------------------------------------------------------------
+  /** Running cost by level (index = level), scaled by the league economy. */
+  trainingCost: [0, 500_000, 1_000_000, 1_800_000, 2_800_000, 4_200_000],
+  trainingUpgradeCost: [0, 0, 2_500_000, 5_000_000, 8_000_000, 12_000_000],
+  /** Extra fitness recovered per matchday and injury reduction per level above 1. */
+  trainingRecoveryBonus: 0.8,
+  trainingInjuryReduction: 0.07,
+
+  // --- Relegation ----------------------------------------------------------------
+  /** Relegated clubs keep this share of the TV money of the league they left, for one season. */
+  parachuteShare: 0.45,
+  /** Reputation change on promotion / relegation. */
+  promotionReputation: 5,
 
   // --- CPU management ---------------------------------------------------------
   /** CPU clubs invest when their cash exceeds this many times the investment cost. */

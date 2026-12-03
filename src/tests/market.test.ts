@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MARKET } from '../engine/config';
 import { createGame, squadOf } from '../engine/league/game';
-import { nextRound, playRound, playToEnd } from '../engine/league/round';
+import { nextDay, playDay, playToEnd } from '../engine/league/round';
 import { cpuMarketDay } from '../engine/market/cpu';
 import {
   acceptCounter,
@@ -27,7 +27,7 @@ import { advanceMarketDay, finishSeason } from '../engine/season/offseason';
 import type { GameState, Player } from '../engine/types';
 
 const newGame = (seed: string) => {
-  const g = createGame({ seed, managerName: 'Test', userTeamId: 0, saveId: 'test', now: 0 });
+  const g = createGame({ seed, managerName: 'Test', userTeamId: 0, saveId: 'test', now: 0, leagues: ['it1', 'it2'] });
   g.teams[0].tactics.autoLineup = true;
   g.teams[0].finances.cash = 300_000_000;
   g.teams[0].finances.wageBudget = 500_000_000;
@@ -43,37 +43,67 @@ describe('transfer windows', () => {
   it('opens in summer, early season and winter only', () => {
     const g = newGame('finestre');
     expect(windowStatus(g)).toMatchObject({ open: true, name: 'estiva' });
-    while ((nextRound(g) ?? 99) <= MARKET.summerTailRounds) playRound(g);
+    while ((nextDay(g) ?? 99) <= MARKET.summerTailRounds) playDay(g);
     expect(windowStatus(g).open).toBe(false);
     const p = benchPlayer(g, 3);
     expect(makeBid(g, p.id, p.value * 3, 10_000_000)).toMatchObject({ result: 'rejected', reason: 'Il mercato è chiuso.' });
     // Free agents can always be signed.
     const fa = Object.values(g.players).find((x) => x.teamId === null && !x.retired)!;
     expect(signFreeAgent(g, 0, fa.id).ok).toBe(true);
-    while ((nextRound(g) ?? 99) < MARKET.winterFrom) playRound(g);
+    while ((nextDay(g) ?? 99) < MARKET.winterFrom) playDay(g);
     expect(windowStatus(g)).toMatchObject({ open: true, name: 'invernale' });
   }, 30_000);
 });
 
 describe('user bids', () => {
-  it('accepts a full bid, counters a close one, rejects a low one', () => {
+  it('haggles: clubs sell below the asking price and come down step by step', () => {
     const g = newGame('offerte');
     const p = benchPlayer(g, 3);
     const ask = askingPrice(g, p);
-    const salary = joiningSalary(g, p, 0);
-    expect(makeBid(g, p.id, Math.round(ask * 0.5), salary)).toMatchObject({ result: 'rejected' });
-    const counter = makeBid(g, p.id, Math.round(ask * 0.85), salary);
-    expect(counter).toMatchObject({ result: 'countered', counterFee: ask });
+    const salary = joiningSalary(g, p, 0) * 2;
+    // A first offer below the hidden reserve gets a counter between offer and asking price.
+    const first = makeBid(g, p.id, Math.round(ask * 0.72), salary);
+    expect(first.result).toBe('countered');
+    if (first.result !== 'countered') return;
+    expect(first.counterFee).toBeLessThanOrEqual(ask);
+    const reserve = first.offer.reserve!;
+    expect(reserve).toBeLessThan(ask);
+    expect(reserve).toBeGreaterThan(ask * 0.75);
+    // Raising the offer makes them come down further.
+    const second = makeBid(g, p.id, Math.round(reserve * 0.95), salary);
+    if (second.result === 'countered') expect(second.counterFee).toBeLessThan(first.counterFee);
+    // Paying the reserve (below the asking price) closes the deal.
+    const done = makeBid(g, p.id, reserve, salary);
+    expect(done.result).toBe('done');
+    expect(p.teamId).toBe(0);
+    expect(g.teams[3].finances.ledger.transfersIn).toBe(reserve);
+  });
+
+  it('breaks off talks after repeated lowball offers', () => {
+    const g = newGame('offerte-basse');
+    const p = benchPlayer(g, 5);
+    const ask = askingPrice(g, p);
+    let last;
+    for (let i = 0; i < 4; i++) last = makeBid(g, p.id, Math.round(ask * 0.2), joiningSalary(g, p, 0) * 2);
+    expect(last).toMatchObject({ result: 'rejected' });
+    expect(makeBid(g, p.id, ask * 2, joiningSalary(g, p, 0) * 2)).toMatchObject({ result: 'rejected' }); // cooling down
+  });
+
+  it('accepts the club counter-offer', () => {
+    const g = newGame('controfferta');
+    const p = benchPlayer(g, 6);
+    const ask = askingPrice(g, p);
+    const counter = makeBid(g, p.id, Math.round(ask * 0.74), joiningSalary(g, p, 0) * 2);
+    expect(counter.result).toBe('countered');
     const done = acceptCounter(g, counter.offer!.id);
     expect(done.result).toBe('done');
     expect(p.teamId).toBe(0);
-    expect(g.teams[3].finances.ledger.transfersIn).toBe(ask);
   });
 
   it('asks for a better salary when the offer is too low', () => {
     const g = newGame('stipendio');
     const p = benchPlayer(g, 4);
-    const res = makeBid(g, p.id, askingPrice(g, p), 1000);
+    const res = makeBid(g, p.id, askingPrice(g, p), Math.round(joiningSalary(g, p, 0) * 0.8));
     expect(res.result).toBe('salary');
     if (res.result !== 'salary') return;
     expect(acceptCounter(g, res.offer.id, res.salaryAsk).result).toBe('done');
@@ -116,7 +146,8 @@ describe('CPU market activity', () => {
     const [a, b, c] = squadOf(g, 0).filter((p) => p.role !== 'POR').slice(0, 3);
     g.teams[7].finances.cash = 200_000_000;
     g.teams[7].finances.wageBudget = 500_000_000;
-    const mk = (p: Player, fee: number) => addOffer(g, { kind: 'transfer', playerId: p.id, buyerId: 7, sellerId: 0, fee, salary: p.contract.salary, status: 'pending' });
+    const mk = (p: Player, fee: number) =>
+      addOffer(g, { kind: 'transfer', playerId: p.id, buyerId: 7, sellerId: 0, fee, salary: p.contract.salary, status: 'pending', reserve: Math.round(p.value * 1.2), patience: 1 });
     const cash = g.teams[0].finances.cash;
     const o1 = mk(a, 1_000_000);
     expect(acceptIncoming(g, o1.id).result).toBe('sold');
@@ -126,11 +157,16 @@ describe('CPU market activity', () => {
     rejectIncoming(g, o2.id);
     expect(b.teamId).toBe(0);
     expect(g.offers.find((o) => o.id === o2.id)!.status).toBe('rejected');
-    // Asking a fair price: accepted; asking far too much: they walk away.
+    // Asking far too much: they walk away; a bit too much: they raise their offer; within their maximum: sold.
     const o3 = mk(c, Math.round(c.value * 0.9));
     expect(counterIncoming(g, o3.id, c.value * 5).result).toBe('withdrawn');
     const o4 = mk(c, Math.round(c.value * 0.9));
-    expect(counterIncoming(g, o4.id, Math.round(c.value * 1.1)).result).toBe('sold');
+    const raise = counterIncoming(g, o4.id, Math.round(c.value * 1.4));
+    expect(raise.result).toBe('countered');
+    const raised = g.offers.find((o) => o.id === o4.id)!.fee;
+    expect(raised).toBeGreaterThan(c.value * 0.9);
+    expect(raised).toBeLessThanOrEqual(c.value * 1.2);
+    expect(counterIncoming(g, o4.id, Math.round(c.value * 1.15)).result).toBe('sold');
   });
 
   it('lets the user buy a proposed player', () => {

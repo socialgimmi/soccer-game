@@ -1,46 +1,26 @@
-import { boardWageBudget, initialFinances } from './finance/finance';
-import { LEGACY_REGION_MAP } from './generator/regions';
 import { SAVE_VERSION } from './league/game';
-import type { CrestPattern, GameState } from './types';
-
-type LegacyFinances = { transferBudget?: number; wageBudget?: number };
-
-/**
- * Brings an older save up to the current format. Each version step only adds
- * what is missing, so saves from any earlier version keep working.
- */
-export function migrate(raw: GameState): GameState {
-  const s = raw as GameState & { news?: GameState['news'] };
-  if (s.meta.version < 2) {
-    s.news ??= [];
-  }
-  if (s.meta.version < 3) {
-    // v3: academies, club economy, market negotiations, real nationalities.
-    s.meta.marketDay ??= 0;
-    s.offers ??= [];
-    s.nextOfferId ??= 1;
-    s.shortlist ??= [];
-    for (const p of Object.values(s.players)) {
-      p.squad ??= 'senior';
-      p.loan ??= null;
-      p.regionId = LEGACY_REGION_MAP[p.regionId] ?? p.regionId;
-    }
-    for (const t of s.teams) {
-      const old = t.finances as unknown as LegacyFinances;
-      const rep = t.reputation;
-      t.tier ??= rep >= 85 ? 1 : rep >= 72 ? 2 : rep >= 58 ? 3 : 4;
-      t.crest ??= 'plain' as CrestPattern;
-      const fresh = initialFinances(rep);
-      fresh.cash = old.transferBudget ?? fresh.cash;
-      t.finances = fresh;
-      t.finances.wageBudget = Math.max(old.wageBudget ?? 0, boardWageBudget(t));
-    }
-  }
-  s.meta.version = SAVE_VERSION;
-  return s;
-}
+import type { GameState } from './types';
 
 export class SaveFormatError extends Error {}
+
+/** First save version with the multi-league world: older saves cannot be converted. */
+export const FIRST_COMPATIBLE_VERSION = 4;
+
+export function isCompatible(version: number): boolean {
+  return version >= FIRST_COMPATIBLE_VERSION && version <= SAVE_VERSION;
+}
+
+/**
+ * Brings a save up to the current format. Versions 1-3 (single league) are
+ * not convertible to the multi-league world and are rejected.
+ */
+export function migrate(raw: GameState): GameState {
+  if (raw.meta.version < FIRST_COMPATIBLE_VERSION) {
+    throw new SaveFormatError('Salvataggio di una versione precedente con un solo campionato: non è compatibile con il nuovo mondo a più campionati. Inizia una nuova carriera.');
+  }
+  raw.meta.version = SAVE_VERSION;
+  return raw;
+}
 
 /** Parses and validates an exported save (JSON text). */
 export function parseSave(json: string): GameState {

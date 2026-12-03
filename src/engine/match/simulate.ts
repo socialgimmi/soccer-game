@@ -37,6 +37,8 @@ export interface MatchSideInput {
   /** One entry per formation slot (null = empty slot, team plays short). */
   lineup: (Player | null)[];
   bench: Player[];
+  /** Multiplier on in-match injury risk (training centre), default 1. */
+  injuryFactor?: number;
 }
 
 export interface MatchContext {
@@ -48,7 +50,7 @@ export interface MatchContext {
   neutral?: boolean;
 }
 
-interface OnPitch {
+export interface OnPitch {
   p: Player;
   role: Role;
   energy: number;
@@ -56,7 +58,7 @@ interface OnPitch {
   line: PlayerMatchLine;
 }
 
-interface Units {
+export interface Units {
   attack: number;
   midfield: number;
   defense: number;
@@ -65,6 +67,7 @@ interface Units {
 
 interface Side {
   teamId: number;
+  injuryFactor: number;
   formation: FormationId;
   isHome: boolean;
   onPitch: OnPitch[];
@@ -94,7 +97,7 @@ const NORM = Object.fromEntries(
   }),
 ) as Record<FormationId, { attack: number; midfield: number; defense: number }>;
 
-function keeperSkill(p: Player): number {
+export function keeperSkill(p: Player): number {
   return 0.5 * p.attrs.diving + 0.5 * p.attrs.reflexes;
 }
 
@@ -133,7 +136,7 @@ export function computeUnits(onPitch: OnPitch[], formation: FormationId): Units 
   };
 }
 
-function newLine(p: Player, teamId: number, role: Role, started: boolean): PlayerMatchLine {
+export function newLine(p: Player, teamId: number, role: Role, started: boolean): PlayerMatchLine {
   return {
     playerId: p.id,
     teamId,
@@ -171,6 +174,7 @@ function buildSide(input: MatchSideInput, isHome: boolean, rng: Rng): Side {
   );
   const side: Side = {
     teamId: input.teamId,
+    injuryFactor: input.injuryFactor ?? 1,
     formation: input.formation,
     isHome,
     onPitch,
@@ -185,7 +189,7 @@ function buildSide(input: MatchSideInput, isHome: boolean, rng: Rng): Side {
   return side;
 }
 
-function pickInjury(rng: Rng): { type: string; matchesRemaining: number } {
+export function pickInjury(rng: Rng): { type: string; matchesRemaining: number } {
   const inj = rng.weighted(INJURIES, (i) => i.weight);
   return { type: inj.type, matchesRemaining: rng.int(inj.min, inj.max) };
 }
@@ -366,7 +370,7 @@ export function simulateMatch(
 
   const injuries = (side: Side) => {
     const n = side.onPitch.length;
-    if (n === 0 || !rng.chance((MATCH.injuryPer90 * n) / 90)) return;
+    if (n === 0 || !rng.chance((MATCH.injuryPer90 * side.injuryFactor * n) / 90)) return;
     const o = rng.pick(side.onPitch);
     push({ type: 'injury', teamId: side.teamId, playerId: o.p.id, injury: pickInjury(rng) });
     const incoming = takeFromBench(side, o.role);
@@ -470,7 +474,7 @@ export function simulateMatch(
 }
 
 /** Match rating 1-10 from the player's contribution and the team result. */
-function rateLine(l: PlayerMatchLine, goalDiff: number, rng: Rng): number {
+export function rateLine(l: PlayerMatchLine, goalDiff: number, rng: Rng): number {
   let r = 6.2;
   r += l.goals * 1.0 + l.assists * 0.6;
   r += goalDiff > 0 ? 0.4 : goalDiff < 0 ? -0.35 : 0;

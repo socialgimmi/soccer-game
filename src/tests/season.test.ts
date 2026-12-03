@@ -11,7 +11,7 @@ import { parseSave, SaveFormatError, serializeSave } from '../engine/save';
 import { finishSeason, startSeason } from '../engine/season/offseason';
 import type { GameState, Player } from '../engine/types';
 
-const newGame = (seed: string) => createGame({ seed, managerName: 'Test', userTeamId: 0, saveId: 'test', now: 0 });
+const newGame = (seed: string) => createGame({ seed, managerName: 'Test', userTeamId: 0, saveId: 'test', now: 0, leagues: ['it1', 'it2', 'it3'] });
 
 function samplePlayers(age: number, n: number, target: number): Player[] {
   const rng = Rng.fromSeed(`sample-${age}`);
@@ -69,10 +69,16 @@ describe('contracts', () => {
     expect(expiringPlayers(g, 0)).toContain(p);
     const ask = renewalAsk(g, p);
     expect(renewalAsk(g, p)).toBe(ask); // deterministic
-    expect(offerRenewal(g, p.id, ask - 1000, 3)).toMatchObject({ ok: false, reason: 'tooLow', ask });
-    const res = offerRenewal(g, p.id, ask, 3);
+    // A low offer: the player refuses but lowers his request (he has a hidden minimum below it).
+    const low = offerRenewal(g, p.id, Math.round(ask * 0.6), 3);
+    expect(low).toMatchObject({ ok: false, reason: 'tooLow' });
+    if (low.ok) return;
+    expect(low.ask).toBeLessThan(ask);
+    // Accepting his current request signs him, below the original ask.
+    const res = offerRenewal(g, p.id, low.ask, 3);
     expect(res).toMatchObject({ ok: true, expiresSeason: g.meta.season + 3 });
-    expect(p.contract.salary).toBe(ask);
+    expect(p.contract.salary).toBe(low.ask);
+    expect(p.contract.salary).toBeLessThan(ask);
     expect(expiringPlayers(g, 0)).not.toContain(p);
   });
 
@@ -133,15 +139,18 @@ describe('season transitions', () => {
   it('moves through phases and seasons', () => {
     expect(g.meta.season).toBe(2027 + SEASONS);
     expect(g.meta.phase).toBe('regular');
-    expect(g.history).toHaveLength(SEASONS);
-    expect(g.fixtures.filter((f) => f.season === g.meta.season)).toHaveLength(380);
+    expect(g.history.filter((h) => h.competitionId === 'it1')).toHaveLength(SEASONS);
+    // One summary per competition (Serie A, B, three Serie C groups) per season.
+    expect(g.history).toHaveLength(SEASONS * 5);
+    expect(g.fixtures.filter((f) => f.season === g.meta.season && f.competitionId === 'it1')).toHaveLength(380);
+    expect(g.fixtures.filter((f) => f.season === g.meta.season)).toHaveLength(380 * 5);
     expect(Object.keys(g.results)).toHaveLength(0);
     expect(() => finishSeason(g)).toThrow();
     expect(() => startSeason(g)).toThrow();
   });
 
   it('records awards and history', () => {
-    for (const h of g.history) {
+    for (const h of g.history.filter((x) => x.competitionId === 'it1')) {
       expect(h.table).toHaveLength(20);
       expect(h.awards.championId).toBe(h.table[0].teamId);
       expect(h.awards.topScorer!.goals).toBeGreaterThan(10);
@@ -155,10 +164,10 @@ describe('season transitions', () => {
   it('retires old players and brings in youth', () => {
     const retired = Object.values(g.players).filter((p) => p.retired);
     expect(retired.length).toBeGreaterThan(40);
-    for (const p of retired) {
-      expect(p.teamId).toBeNull();
-      expect(ageOf(p, p.retiredSeason! + 1)).toBeGreaterThanOrEqual(30);
-    }
+    for (const p of retired) expect(p.teamId).toBeNull();
+    // Retirements are mostly veterans (idle free agents can leave earlier).
+    const veterans = retired.filter((p) => ageOf(p, p.retiredSeason! + 1) >= 30).length;
+    expect(veterans / retired.length).toBeGreaterThan(0.6);
     const youth = Object.values(g.players).filter((p) => p.joinedSeason > 2027 && !p.retired && p.teamId !== null);
     expect(youth.length).toBeGreaterThan(100);
     expect(youth.every((p) => ageOf(p, p.joinedSeason) <= 36)).toBe(true);
@@ -218,13 +227,11 @@ describe('save files', () => {
     expect(back).toEqual(g);
   });
 
-  it('migrates version 1 saves', () => {
-    const g = newGame('vecchio') as Omit<GameState, 'news'> & { news?: unknown; meta: GameState['meta'] };
-    delete g.news;
-    g.meta.version = 1;
-    const back = parseSave(JSON.stringify(g));
-    expect(back.news).toEqual([]);
-    expect(back.meta.version).toBe(SAVE_VERSION);
+  it('rejects single-league saves of earlier versions with a clear message', () => {
+    const g = newGame('vecchio');
+    g.meta.version = 3;
+    expect(() => parseSave(JSON.stringify(g))).toThrow(/versione precedente/);
+    expect(parseSave(serializeSave(newGame('nuovo'))).meta.version).toBe(SAVE_VERSION);
   });
 
   it('rejects invalid files', () => {

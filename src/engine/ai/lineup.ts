@@ -34,29 +34,67 @@ export interface LineupChoice {
  * (slot, player) pair. Good enough and fast; goalkeepers win the POR slot
  * because of the role-fit penalty on everyone else.
  */
-export function pickLineup(formation: FormationId, squad: Player[], previous?: ReadonlySet<number>): LineupChoice {
+/** Ratings of each available player in each role, and players sorted by role (computed once per lineup choice). */
+interface RatingCache {
+  get(id: number): Record<Role, number> | undefined;
+  byRole?: Record<Role, Player[]>;
+}
+
+function ratingsFor(available: Player[], previous?: ReadonlySet<number>): RatingCache {
+  const cache = new Map<number, Record<Role, number>>() as Map<number, Record<Role, number>> & { byRole?: Record<Role, Player[]> };
+  for (const p of available) {
+    const bonus = previous?.has(p.id) ? 1 + LINEUP.continuityBonus : 1;
+    cache.set(p.id, {
+      POR: slotRating(p, 'POR') * bonus,
+      DIF: slotRating(p, 'DIF') * bonus,
+      CEN: slotRating(p, 'CEN') * bonus,
+      ATT: slotRating(p, 'ATT') * bonus,
+    });
+  }
+  return cache;
+}
+
+export function pickLineup(formation: FormationId, squad: Player[], previous?: ReadonlySet<number>, cache?: RatingCache): LineupChoice {
   const slots = FORMATIONS[formation];
   const available = squad.filter(isAvailable);
-  const pairs: { slot: number; player: Player; r: number }[] = [];
-  slots.forEach((s, slot) => {
-    for (const player of available) {
-      const bonus = previous?.has(player.id) ? 1 + LINEUP.continuityBonus : 1;
-      pairs.push({ slot, player, r: slotRating(player, s.role) * bonus });
+  const ratings = cache ?? ratingsFor(available, previous);
+  // Players sorted by rating for each role (equivalent to sorting all
+  // (slot, player) pairs, but much cheaper): then repeatedly fill the slot
+  // whose best unused candidate is the strongest.
+  let byRole = ratings.byRole;
+  if (!byRole) {
+    byRole = {} as Record<Role, Player[]>;
+    for (const role of ['POR', 'DIF', 'CEN', 'ATT'] as Role[]) {
+      byRole[role] = [...available].sort((x, y) => ratings.get(y.id)![role] - ratings.get(x.id)![role] || x.id - y.id);
     }
-  });
-  pairs.sort((a, b) => b.r - a.r || a.player.id - b.player.id);
-
+    ratings.byRole = byRole;
+  }
+  const lists = byRole;
   const lineup: (number | null)[] = slots.map(() => null);
   const used = new Set<number>();
+  const cursor = slots.map(() => 0);
   let score = 0;
-  let filled = 0;
-  for (const { slot, player, r } of pairs) {
-    if (filled === slots.length) break;
-    if (lineup[slot] !== null || used.has(player.id)) continue;
-    lineup[slot] = player.id;
-    used.add(player.id);
-    score += r;
-    filled++;
+  for (let filled = 0; filled < slots.length; filled++) {
+    let bestSlot = -1;
+    let bestPlayer: Player | null = null;
+    let bestR = -Infinity;
+    slots.forEach((s, slot) => {
+      if (lineup[slot] !== null) return;
+      const list = lists[s.role];
+      while (cursor[slot] < list.length && used.has(list[cursor[slot]].id)) cursor[slot]++;
+      const cand = list[cursor[slot]];
+      if (!cand) return;
+      const r = ratings.get(cand.id)![s.role];
+      if (r > bestR || (r === bestR && bestPlayer !== null && cand.id < bestPlayer.id)) {
+        bestR = r;
+        bestSlot = slot;
+        bestPlayer = cand;
+      }
+    });
+    if (bestSlot < 0 || !bestPlayer) break;
+    lineup[bestSlot] = (bestPlayer as Player).id;
+    used.add((bestPlayer as Player).id);
+    score += bestR;
   }
   return { formation, lineup, score };
 }
@@ -84,8 +122,9 @@ export function bestLineup(
   previous?: ReadonlySet<number>,
 ): LineupChoice {
   let best: LineupChoice | null = null;
+  const cache = ratingsFor(squad.filter(isAvailable), previous);
   for (const f of formations) {
-    const choice = pickLineup(f, squad, previous);
+    const choice = pickLineup(f, squad, previous, cache);
     if (!best || choice.score > best.score + 1e-9) best = choice;
   }
   return best!;

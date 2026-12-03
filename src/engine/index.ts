@@ -16,3 +16,8 @@ export { developPlayer, retirementChance, expectedChange } from './progression/d
 export * from './finance/finance';
 export * from './youth/academy';
 export { makeYouthPlayer } from './youth/intake';
+export * from './leagues/leagues';
+export * from './leagues/economy';
+export { quickSimulateMatch } from './match/quick';
+export { resolveMovements, applyMovements, regroup, knockout } from './season/promotion';
+export { teamPlayers, invalidateRoster } from './league/roster';

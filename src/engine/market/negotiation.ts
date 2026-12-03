@@ -7,6 +7,7 @@
 import { GENERATION, MARKET } from '../config';
 import { squadOf } from '../league/game';
 import { playerOvr, roundMoney } from '../ratings';
+import { Rng } from '../rng';
 import type { GameState, Player, TransferOffer } from '../types';
 import { canAfford, canLetGo, joiningSalary, loanPlayer, ownerOf, rankInSquad, transferPlayer } from './transfers';
 import { isWindowOpen } from './window';
@@ -53,9 +54,9 @@ export function addOffer(state: GameState, o: Omit<TransferOffer, 'id' | 'season
   return offer;
 }
 
-/** Offers still waiting for an answer. */
+/** Offers still waiting for an answer (contract renewals excluded). */
 export function openOffers(state: GameState): TransferOffer[] {
-  return state.offers.filter((o) => o.status === 'pending' || o.status === 'countered');
+  return state.offers.filter((o) => (o.status === 'pending' || o.status === 'countered') && o.kind !== 'renewal');
 }
 
 /** Pending offers addressed to the user (bids for his players, proposals to him). */
@@ -76,6 +77,71 @@ export function expireOffers(state: GameState): void {
 }
 
 // ---------------------------------------------------------------------------
+// Negotiation margins
+// ---------------------------------------------------------------------------
+
+/**
+ * Every negotiation has hidden limits: a club sells above its reserve
+ * (below the public asking price), a player signs above his minimum salary
+ * (below what he asks), a buyer pays up to a maximum. Each side concedes a
+ * bit at every round and has limited patience: lowball offers use it up
+ * faster, and when it runs out the talks are over for a few days.
+ */
+const NEG = {
+  /** Club reserve = asking price × random in this range. */
+  clubReserve: [0.78, 0.97] as [number, number],
+  /** Player: minimum = demand × range; ask = demand × range. */
+  playerReserve: [0.86, 0.98] as [number, number],
+  playerAsk: [1.0, 1.14] as [number, number],
+  /** CPU buyers: maximum = value × range. */
+  buyerMax: [1.05, 1.45] as [number, number],
+  /** Offers below this share of the hidden limit are lowballs (patience −2). */
+  lowball: 0.7,
+  /** Share of the gap the other side concedes at each counter. */
+  concession: 0.4,
+  patience: [2, 4] as [number, number],
+  /** Market days a club refuses new talks after they broke down. */
+  cooldownDays: 3,
+};
+
+function negRng(state: GameState, key: string): Rng {
+  return Rng.fromSeed(`${state.meta.seed}:neg:${state.meta.season}:${key}`);
+}
+
+/** Contract length preferences: veterans want long deals, young players short ones. */
+function yearsFactor(age: number, years: number): number {
+  if (age >= 30) return 1 - 0.03 * (years - 2);
+  if (age <= 24) return 1 + 0.02 * Math.max(0, years - 3);
+  return 1;
+}
+
+/** Salary the player asks and his hidden minimum to join `buyerId`. */
+export function playerSalaryTerms(state: GameState, p: Player, buyerId: number, years = 3): { ask: number; reserve: number } {
+  const base = joiningSalary(state, p, buyerId);
+  const r = negRng(state, `salary:${p.id}:${buyerId}`);
+  const age = state.meta.season - p.birthYear;
+  // A big step down in prestige needs much more money.
+  const gap = p.teamId !== null ? state.teams[p.teamId].reputation - state.teams[buyerId].reputation : 0;
+  const reluctance = 1 + Math.max(0, gap - 25) / 50;
+  const reserve = roundMoney(base * r.float(...NEG.playerReserve) * yearsFactor(age, years) * reluctance);
+  const ask = roundMoney(Math.max(reserve, base * r.float(...NEG.playerAsk) * reluctance));
+  return { ask, reserve };
+}
+
+/** Closed talks for this player cool down for a few market days. */
+function onCooldown(state: GameState, playerId: number, buyerId: number): boolean {
+  return state.offers.some(
+    (o) => o.playerId === playerId && o.buyerId === buyerId && o.note === 'Trattativa interrotta' && state.meta.marketDay - o.day <= NEG.cooldownDays && o.season === state.meta.season,
+  );
+}
+
+/** Moves a counter towards the offer by the concession share, never past the limit. */
+function concede(current: number, offer: number, limit: number, upward: boolean): number {
+  const next = current + (offer - current) * NEG.concession;
+  return roundMoney(upward ? Math.min(limit, next) : Math.max(limit, next));
+}
+
+// ---------------------------------------------------------------------------
 // The user buys
 // ---------------------------------------------------------------------------
 
@@ -85,13 +151,18 @@ export type BidOutcome =
   | { result: 'salary'; offer: TransferOffer; salaryAsk: number }
   | { result: 'rejected'; offer?: TransferOffer; reason: string };
 
-/** The user bids `fee` for a player of a CPU club, offering `salary` per year. */
-export function makeBid(state: GameState, playerId: number, fee: number, salary: number): BidOutcome {
+function openNegotiation(state: GameState, playerId: number, buyerId: number): TransferOffer | undefined {
+  return state.offers.find((o) => o.playerId === playerId && o.buyerId === buyerId && o.kind === 'transfer' && !o.proposal && (o.status === 'pending' || o.status === 'countered'));
+}
+
+/** The user bids `fee` for a player of a CPU club, offering `salary` per year for `years`. */
+export function makeBid(state: GameState, playerId: number, fee: number, salary: number, years = 3): BidOutcome {
   const userId = state.meta.userTeamId;
   const p = state.players[playerId];
   if (!p || p.retired || p.teamId === null || p.teamId === userId) return { result: 'rejected', reason: 'Giocatore non disponibile.' };
   if (p.loan) return { result: 'rejected', reason: 'Il giocatore è in prestito.' };
   if (!isWindowOpen(state)) return { result: 'rejected', reason: 'Il mercato è chiuso.' };
+  if (onCooldown(state, playerId, userId)) return { result: 'rejected', reason: `${state.teams[p.teamId].name} non vuole più trattare per qualche giorno.` };
   const sellerId = p.teamId;
   const afford = canAfford(state, userId, fee, salary);
   if (!afford.ok) return { result: 'rejected', reason: afford.reason };
@@ -99,30 +170,66 @@ export function makeBid(state: GameState, playerId: number, fee: number, salary:
   if (!letGo.ok) return { result: 'rejected', reason: `${state.teams[sellerId].name}: ${letGo.reason}` };
 
   const ask = askingPrice(state, p);
-  const offer = addOffer(state, { kind: 'transfer', playerId, buyerId: userId, sellerId, fee, salary, status: 'pending' });
-  if (fee < ask) {
-    if (fee >= ask * MARKET.counterThreshold) {
-      offer.status = 'countered';
-      offer.counterFee = ask;
-      offer.note = `${state.teams[sellerId].name} chiede ${ask}`;
-      return { result: 'countered', offer, counterFee: ask };
-    }
-    offer.status = 'rejected';
-    offer.note = 'Offerta troppo bassa';
-    return { result: 'rejected', offer, reason: `${state.teams[sellerId].name} rifiuta: offerta troppo bassa.` };
+  let offer = openNegotiation(state, playerId, userId);
+  if (!offer) {
+    const r = negRng(state, `club:${p.id}:${state.meta.marketDay}`);
+    offer = addOffer(state, {
+      kind: 'transfer',
+      playerId,
+      buyerId: userId,
+      sellerId,
+      fee,
+      salary,
+      years,
+      status: 'pending',
+      reserve: roundMoney(ask * r.float(...NEG.clubReserve)),
+      patience: r.int(...NEG.patience),
+      rounds: 0,
+      counterFee: ask,
+    });
   }
-  return closeUserPurchase(state, offer);
+  offer.fee = fee;
+  offer.salary = salary;
+  offer.years = years;
+  offer.rounds = (offer.rounds ?? 0) + 1;
+  // The club already agreed on a fee: only the player's terms are left.
+  if (offer.note?.startsWith('Accordo con il club') && fee >= (offer.counterFee ?? 0)) return closeUserPurchase(state, offer);
+  const reserve = offer.reserve ?? ask;
+  if (fee >= reserve) return closeUserPurchase(state, offer);
+  offer.patience = (offer.patience ?? 2) - (fee < reserve * NEG.lowball ? 2 : 1);
+  if (offer.patience < 0) {
+    offer.status = 'rejected';
+    offer.note = 'Trattativa interrotta';
+    return { result: 'rejected', offer, reason: `${state.teams[sellerId].name} interrompe la trattativa: offerte troppo basse.` };
+  }
+  const counter = concede(offer.counterFee ?? ask, fee, reserve, false);
+  offer.status = 'countered';
+  offer.counterFee = counter;
+  offer.note = `${state.teams[sellerId].name} chiede ${counter}`;
+  return { result: 'countered', offer, counterFee: counter };
 }
 
 /** Club agreed on the fee: now the player's salary. */
 function closeUserPurchase(state: GameState, offer: TransferOffer): BidOutcome {
   const p = state.players[offer.playerId];
-  const salaryAsk = joiningSalary(state, p, offer.buyerId);
-  if (offer.salary < salaryAsk) {
+  if (offer.salaryReserve === undefined) {
+    const terms = playerSalaryTerms(state, p, offer.buyerId, offer.years ?? 3);
+    offer.salaryReserve = terms.reserve;
+    offer.salaryAsk = terms.ask;
+    offer.patience = Math.max(offer.patience ?? 0, 2);
+  }
+  if (offer.salary < offer.salaryReserve) {
+    offer.patience = (offer.patience ?? 2) - (offer.salary < offer.salaryReserve * 0.8 ? 2 : 1);
+    if (offer.patience < 0) {
+      offer.status = 'rejected';
+      offer.note = 'Trattativa interrotta';
+      return { result: 'rejected', offer, reason: `${p.firstName} ${p.lastName} rifiuta: lo stipendio offerto è troppo basso.` };
+    }
+    offer.salaryAsk = concede(offer.salaryAsk ?? offer.salaryReserve, offer.salary, offer.salaryReserve, false);
     offer.status = 'countered';
     offer.counterFee = offer.fee;
-    offer.note = `Il giocatore chiede ${salaryAsk} l'anno`;
-    return { result: 'salary', offer, salaryAsk };
+    offer.note = `Accordo con il club; il giocatore chiede ${offer.salaryAsk} l'anno`;
+    return { result: 'salary', offer, salaryAsk: offer.salaryAsk };
   }
   const afford = canAfford(state, offer.buyerId, offer.fee, offer.salary);
   if (!afford.ok) {
@@ -131,11 +238,13 @@ function closeUserPurchase(state: GameState, offer: TransferOffer): BidOutcome {
     return { result: 'rejected', offer, reason: afford.reason };
   }
   transferPlayer(state, p, offer.buyerId, offer.fee, offer.salary);
+  if (offer.years) p.contract.expiresSeason = (state.meta.phase === 'offseason' ? state.meta.season : state.meta.season + 1) + offer.years - 1;
   offer.status = 'accepted';
+  offer.note = undefined;
   return { result: 'done', offer };
 }
 
-/** The user accepts a counter-offer (club's price), possibly raising the salary. */
+/** The user accepts the other side's current terms (club price and/or player salary). */
 export function acceptCounter(state: GameState, offerId: number, salary?: number): BidOutcome {
   const offer = state.offers.find((o) => o.id === offerId);
   if (!offer || offer.status !== 'countered' || offer.buyerId !== state.meta.userTeamId) {
@@ -147,7 +256,9 @@ export function acceptCounter(state: GameState, offerId: number, salary?: number
     return { result: 'rejected', offer, reason: 'Trattativa scaduta.' };
   }
   offer.fee = offer.counterFee ?? offer.fee;
+  offer.reserve = Math.min(offer.reserve ?? offer.fee, offer.fee);
   if (salary !== undefined) offer.salary = salary;
+  else if (offer.salaryAsk !== undefined) offer.salary = offer.salaryAsk;
   return closeUserPurchase(state, offer);
 }
 
@@ -157,10 +268,76 @@ export function withdrawOffer(state: GameState, offerId: number): void {
 }
 
 // ---------------------------------------------------------------------------
+// Contract renewals with margins
+// ---------------------------------------------------------------------------
+
+export type RenewalTalk =
+  | { result: 'signed'; salary: number; expiresSeason: number }
+  | { result: 'counter'; ask: number; message: string }
+  | { result: 'refused'; message: string };
+
+/** Current renewal negotiation of a player (created on first call). */
+export function renewalNegotiation(state: GameState, p: Player, baseAsk: number): TransferOffer {
+  const owner = p.loan ? p.loan.fromTeamId : p.teamId!;
+  let o = state.offers.find((x) => x.kind === 'renewal' && x.playerId === p.id && x.season === state.meta.season && x.status !== 'accepted');
+  if (!o) {
+    const r = negRng(state, `renewal:${p.id}`);
+    o = addOffer(state, {
+      kind: 'renewal',
+      playerId: p.id,
+      buyerId: owner,
+      sellerId: owner,
+      fee: 0,
+      salary: 0,
+      status: 'pending',
+      salaryAsk: baseAsk,
+      salaryReserve: roundMoney(baseAsk * r.float(0.84, 0.96)),
+      patience: r.int(3, 5),
+      rounds: 0,
+    });
+  }
+  return o;
+}
+
+/**
+ * One round of renewal talks. The player signs if the salary reaches his
+ * hidden minimum (which depends on the contract length too); otherwise he
+ * lowers his request a little, until his patience runs out.
+ */
+export function negotiateRenewal(state: GameState, p: Player, baseAsk: number, salary: number, years: number): RenewalTalk & { offer: TransferOffer } {
+  const o = renewalNegotiation(state, p, baseAsk);
+  if (o.status === 'rejected') return { result: 'refused', message: `${p.lastName} non vuole più trattare il rinnovo.`, offer: o };
+  const age = state.meta.season - p.birthYear;
+  const reserve = roundMoney((o.salaryReserve ?? baseAsk) * yearsFactor(age, years));
+  o.rounds = (o.rounds ?? 0) + 1;
+  o.salary = salary;
+  o.years = years;
+  if (salary >= reserve) {
+    o.status = 'accepted';
+    const first = state.meta.phase === 'offseason' ? state.meta.season : state.meta.season + 1;
+    return { result: 'signed', salary: roundMoney(salary), expiresSeason: first + years - 1, offer: o };
+  }
+  o.patience = (o.patience ?? 3) - (salary < reserve * NEG.lowball ? 2 : 1);
+  if (o.patience < 0) {
+    o.status = 'rejected';
+    return { result: 'refused', message: `${p.firstName} ${p.lastName} si sente sottovalutato e interrompe la trattativa.`, offer: o };
+  }
+  o.salaryAsk = concede(o.salaryAsk ?? baseAsk, salary, reserve, false);
+  o.status = 'countered';
+  return { result: 'counter', ask: o.salaryAsk, message: `${p.lastName} rifiuta ma scende a ${o.salaryAsk} l'anno.`, offer: o };
+}
+
+// ---------------------------------------------------------------------------
 // The user sells: answers to CPU offers
 // ---------------------------------------------------------------------------
 
 export type AnswerOutcome = { result: 'sold' | 'loaned' | 'rejected' | 'countered' | 'withdrawn'; message: string };
+
+/** Hidden maximum of a CPU buyer for an offer (set when the offer is made). */
+export function buyerMax(state: GameState, buyerId: number, p: Player, rng: Rng): number {
+  const cash = Math.max(0, state.teams[buyerId].finances.cash);
+  return roundMoney(Math.min(cash, p.value * rng.float(...NEG.buyerMax)));
+}
 
 export function acceptIncoming(state: GameState, offerId: number): AnswerOutcome {
   const userId = state.meta.userTeamId;
@@ -189,7 +366,7 @@ export function acceptIncoming(state: GameState, offerId: number): AnswerOutcome
   transferPlayer(state, p, offer.buyerId, fee, salary);
   offer.status = 'accepted';
   offer.fee = fee;
-  return { result: 'sold', message: `${p.firstName} ${p.lastName} ceduto a ${state.teams[offer.buyerId].name}.` };
+  return { result: 'sold', message: `${p.firstName} ${p.lastName} ceduto a ${state.teams[offer.buyerId].name} per ${Math.round(fee / 100_000) / 10} mln.` };
 }
 
 export function rejectIncoming(state: GameState, offerId: number): void {
@@ -200,32 +377,37 @@ export function rejectIncoming(state: GameState, offerId: number): void {
   }
 }
 
-/** The user asks more money for his player. */
+/**
+ * The user asks more money for his player. The buyer accepts if it is within
+ * its hidden maximum; otherwise it raises its offer part of the way, until
+ * its patience runs out.
+ */
 export function counterIncoming(state: GameState, offerId: number, fee: number): AnswerOutcome {
   const offer = state.offers.find((o) => o.id === offerId);
   if (!offer || offer.sellerId !== state.meta.userTeamId || offer.status !== 'pending') {
     return { result: 'withdrawn', message: 'Offerta non più valida.' };
   }
   const p = state.players[offer.playerId];
-  const max = cpuMaxPrice(state, offer.buyerId, p);
+  const buyer = state.teams[offer.buyerId].name;
+  const max = offer.reserve ?? cpuMaxPrice(state, offer.buyerId, p);
+  offer.rounds = (offer.rounds ?? 0) + 1;
   if (fee <= max) {
     offer.status = 'countered';
     offer.counterFee = fee;
     return acceptIncoming(state, offer.id);
   }
-  if (fee <= max * 1.2 && max > offer.fee) {
-    // They meet the user halfway once.
-    offer.status = 'countered';
-    offer.counterFee = max;
-    offer.note = `Rilancio a ${max}`;
-    return { result: 'countered', message: `${state.teams[offer.buyerId].name} rilancia: ${max}. Puoi accettare o rifiutare.` };
+  offer.patience = (offer.patience ?? 2) - (fee > max * 1.3 ? 2 : 1);
+  if (offer.patience < 0) {
+    offer.status = 'withdrawn';
+    offer.note = 'Richiesta troppo alta';
+    return { result: 'withdrawn', message: `${buyer} considera la richiesta troppo alta e si ritira.` };
   }
-  offer.status = 'withdrawn';
-  offer.note = 'Richiesta troppo alta';
-  return { result: 'withdrawn', message: `${state.teams[offer.buyerId].name} considera la richiesta troppo alta e si ritira.` };
+  offer.fee = concede(offer.fee, fee, max, true);
+  offer.note = `Rilancio a ${offer.fee}`;
+  return { result: 'countered', message: `${buyer} rilancia a ${Math.round(offer.fee / 1000)}k. Puoi accettare, chiedere ancora di più o rifiutare.` };
 }
 
-/** The user accepts a CPU proposal (a player offered to him). */
+/** The user accepts a CPU proposal (a player offered to him) at the proposed fee. */
 export function acceptProposal(state: GameState, offerId: number): BidOutcome {
   const offer = state.offers.find((o) => o.id === offerId);
   if (!offer || !offer.proposal || offer.status !== 'pending') return { result: 'rejected', reason: 'Proposta non più valida.' };
@@ -234,7 +416,10 @@ export function acceptProposal(state: GameState, offerId: number): BidOutcome {
     offer.status = 'expired';
     return { result: 'rejected', offer, reason: 'Proposta scaduta.' };
   }
-  offer.salary = Math.max(offer.salary, joiningSalary(state, p, offer.buyerId));
+  const terms = playerSalaryTerms(state, p, offer.buyerId);
+  offer.salaryReserve = terms.reserve;
+  offer.salaryAsk = terms.ask;
+  offer.salary = Math.max(offer.salary, terms.ask);
   return closeUserPurchase(state, offer);
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { GENERATION, LEAGUE } from '../engine/config';
+import { GENERATION } from '../engine/config';
+import { GROUP_LABELS, LEAGUES } from '../engine/leagues/leagues';
 import { generateAttributes, generatePlayer } from '../engine/generator/player';
 import { REGION_BY_ID } from '../engine/generator/regions';
 import { generateWorld } from '../engine/generator/world';
@@ -24,10 +25,10 @@ describe('generateWorld', () => {
     expect(Object.values(other.players).slice(0, 20).map((p) => p.lastName)).not.toEqual(all.slice(0, 20).map((p) => p.lastName));
   });
 
-  it('uses the 20 clubs with tiers: big clubs are stronger and richer', () => {
+  it('orders clubs by strength within a league: big clubs are stronger and richer', () => {
     const strength = (teamId: number) => squadOf(teamId).map(playerOvr).sort((a, b) => b - a).slice(0, 11).reduce((a, b) => a + b, 0) / 11;
     const avgBy = (tier: number, f: (id: number) => number) => {
-      const ts = world.teams.filter((t) => t.tier === tier);
+      const ts = world.teams.filter((t) => t.tier === tier && t.leagueId === 'it1');
       return ts.reduce((s, t) => s + f(t.id), 0) / ts.length;
     };
     expect(avgBy(1, strength)).toBeGreaterThan(avgBy(2, strength));
@@ -44,11 +45,31 @@ describe('generateWorld', () => {
     }
   });
 
-  it('creates 20 teams with unique names and abbreviations', () => {
-    expect(world.teams).toHaveLength(LEAGUE.numTeams);
-    expect(new Set(world.teams.map((t) => t.name)).size).toBe(LEAGUE.numTeams);
-    expect(new Set(world.teams.map((t) => t.abbrev)).size).toBe(LEAGUE.numTeams);
+  it('creates every league with its real number of teams and unique names', () => {
+    for (const l of LEAGUES) {
+      const teams = world.teams.filter((t) => t.leagueId === l.id);
+      expect(teams, l.id).toHaveLength(l.teams * l.groups);
+      if (l.groups > 1) for (const g of GROUP_LABELS.slice(0, l.groups)) expect(teams.filter((t) => t.group === g)).toHaveLength(l.teams);
+      expect(new Set(teams.map((t) => t.abbrev)).size, l.id).toBe(teams.length);
+    }
+    expect(world.teams).toHaveLength(LEAGUES.reduce((s, l) => s + l.teams * l.groups, 0));
+    expect(new Set(world.teams.map((t) => t.name)).size).toBe(world.teams.length);
     for (const t of world.teams) expect(t.abbrev).toMatch(/^[A-Z]{3}$/);
+  });
+
+  it('can generate only some leagues', () => {
+    const small = generateWorld('test-seed', ['it1', 'hr1']);
+    expect(small.teams).toHaveLength(30);
+    expect(new Set(small.teams.map((t) => t.leagueId))).toEqual(new Set(['it1', 'hr1']));
+  });
+
+  it('makes richer leagues pay higher wages for the same level', () => {
+    const avgSalary = (leagueId: string) => {
+      const ps = all.filter((p) => p.teamId !== null && p.squad === 'senior' && world.teams[p.teamId].leagueId === leagueId && playerOvr(p) >= 64 && playerOvr(p) <= 68);
+      return ps.reduce((s, p) => s + p.contract.salary, 0) / Math.max(1, ps.length);
+    };
+    expect(avgSalary('en1')).toBeGreaterThan(avgSalary('it1'));
+    expect(avgSalary('it1')).toBeGreaterThan(avgSalary('pt1'));
   });
 
   it('gives every team a valid 22-25 player squad', () => {
@@ -63,7 +84,7 @@ describe('generateWorld', () => {
       expect(byRole.ATT).toBeGreaterThanOrEqual(3);
       expect(t.tactics.lineup).toHaveLength(11);
       expect(t.finances.cash).toBeGreaterThan(0);
-      expect(t.finances.stadiumCapacity).toBeGreaterThanOrEqual(12_000);
+      expect(t.finances.stadiumCapacity).toBeGreaterThanOrEqual(5_000);
       const payroll = squad.reduce((s, p) => s + p.contract.salary, 0);
       expect(t.finances.wageBudget).toBeGreaterThanOrEqual(payroll);
     }
@@ -76,7 +97,7 @@ describe('generateWorld', () => {
   });
 
   it('creates free agents', () => {
-    expect(all.filter((p) => p.teamId === null)).toHaveLength(GENERATION.freeAgents);
+    expect(all.filter((p) => p.teamId === null)).toHaveLength(GENERATION.freeAgentsPerLeague * LEAGUES.reduce((s, l) => s + l.groups, 0));
   });
 
   it('keeps every player within valid ranges', () => {
@@ -100,22 +121,32 @@ describe('generateWorld', () => {
     }
   });
 
-  it('spreads team strength between the configured extremes', () => {
-    const top11 = world.teams.map((t) => {
+  it('spreads team strength within each league range, top leagues above lower ones', () => {
+    const level = (t: { id: number }) => {
       const ovrs = squadOf(t.id).map(playerOvr).sort((a, b) => b - a).slice(0, 11);
       return ovrs.reduce((a, b) => a + b, 0) / 11;
-    });
-    const min = Math.min(...top11);
-    const max = Math.max(...top11);
-    expect(min).toBeGreaterThan(GENERATION.teamStrengthMin - 6);
-    expect(max).toBeLessThan(GENERATION.teamStrengthMax + 6);
-    expect(max - min).toBeGreaterThan(10);
+    };
+    for (const l of LEAGUES) {
+      const lv = world.teams.filter((t) => t.leagueId === l.id).map(level);
+      expect(Math.min(...lv), l.id).toBeGreaterThan(l.strength[0] - 6);
+      expect(Math.max(...lv), l.id).toBeLessThan(l.strength[1] + 6);
+    }
+    const avg = (id: string) => {
+      const lv = world.teams.filter((t) => t.leagueId === id).map(level);
+      return lv.reduce((a, b) => a + b, 0) / lv.length;
+    };
+    expect(avg('it1')).toBeGreaterThan(avg('it2'));
+    expect(avg('it2')).toBeGreaterThan(avg('it3'));
+    expect(avg('en1')).toBeGreaterThan(avg('en2'));
   });
 
-  it('mostly uses the home region', () => {
-    const home = all.filter((p) => p.regionId === LEAGUE.homeRegionId).length / all.length;
-    expect(home).toBeGreaterThan(0.45);
-    expect(home).toBeLessThan(0.7);
+  it('mostly uses players from the league country', () => {
+    for (const l of LEAGUES) {
+      const ps = all.filter((p) => p.teamId !== null && world.teams[p.teamId].leagueId === l.id && p.squad === 'senior');
+      const home = ps.filter((p) => p.regionId === l.country).length / ps.length;
+      expect(home, l.id).toBeGreaterThan(l.homeShare - 0.12);
+      expect(home, l.id).toBeLessThan(l.homeShare + 0.12);
+    }
   });
 
   it('gives young players more room to grow than veterans', () => {

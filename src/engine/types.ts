@@ -159,13 +159,19 @@ export interface Tactics {
 /** Income and expenses of one season, all positive numbers. */
 export interface Ledger {
   tickets: number;
+  seasonTickets: number;
   merch: number;
   tv: number;
+  sponsor: number;
   prizes: number;
   transfersIn: number;
+  loanIn: number;
   wages: number;
   maintenance: number;
   youth: number;
+  training: number;
+  interest: number;
+  loanRepaid: number;
   investments: number;
   transfersOut: number;
   homeGames: number;
@@ -189,8 +195,41 @@ export interface TeamFinances {
   merchLevel: number;
   /** Youth academy facilities: level 1-5. */
   youthLevel: number;
+  /** Training centre (recovery, fewer injuries): level 1-5. */
+  trainingLevel: number;
+  /** Season-ticket price and holders for the current season. */
+  seasonTicketPrice: number;
+  seasonTicketHolders: number;
+  /** Main sponsor contract and the offers on the table (off-season). */
+  sponsor: SponsorDeal | null;
+  sponsorOffers: SponsorDeal[];
+  /** Bank loan being repaid. */
+  bankLoan: BankLoan | null;
+  /** Extra TV money for a recently relegated club. */
+  parachute: number;
   ledger: Ledger;
   lastLedger: Ledger | null;
+}
+
+export interface SponsorDeal {
+  name: string;
+  /** Guaranteed money per season. */
+  perSeason: number;
+  /** Bonus if the club finishes at or above `bonusPosition`. */
+  bonus: number;
+  bonusPosition: number;
+  /** Last season covered. */
+  untilSeason: number;
+}
+
+export interface BankLoan {
+  principal: number;
+  /** Amount still to repay (principal). */
+  remaining: number;
+  /** Yearly interest rate on the remaining amount. */
+  rate: number;
+  /** Principal repaid at every matchday. */
+  perDay: number;
 }
 
 /** Crest layout, drawn with the club colours. */
@@ -206,9 +245,15 @@ export interface Team {
   leagueId: string;
   /** 0-100: drives budget and, for CPU teams, ambitions. */
   reputation: number;
-  /** 1 = top club ... 4 = small club (used for generation and flavour). */
+  /** 1 = top club ... 4 = small club within its league at creation. */
   tier: number;
   crest: CrestPattern;
+  /** Long-term reputation the club tends to return to. */
+  baseReputation: number;
+  /** Group within a league split in groups (Serie C), else null. */
+  group: string | null;
+  /** Italian zone used to form the Serie C groups. */
+  zone?: 'N' | 'C' | 'S';
   finances: TeamFinances;
   tactics: Tactics;
 }
@@ -231,8 +276,10 @@ export interface Fixture {
   id: number;
   competitionId: string;
   season: number;
-  /** 1-based round ("giornata"). */
+  /** 1-based round ("giornata") of its competition. */
   round: number;
+  /** Global matchday shared by all leagues. */
+  day: number;
   homeId: number;
   awayId: number;
   /** Set once the match is played. */
@@ -336,12 +383,35 @@ export interface SeasonAwards {
   bestPlayer: { playerId: number; teamId: number } | null;
 }
 
+export interface PlayoffTie {
+  round: string;
+  homeId: number;
+  awayId: number;
+  /** Scores of each leg [home team goals, away team goals] from the home team's point of view. */
+  legs: [number, number][];
+  winnerId: number;
+  note?: string;
+}
+
+export interface PlayoffRecord {
+  name: string;
+  leagueId: string;
+  ties: PlayoffTie[];
+  winnerId: number;
+  /** What the winner gets (promotion, staying up...). */
+  outcome: string;
+}
+
 export interface SeasonSummary {
   season: number;
   competitionId: string;
+  leagueId: string;
   awards: SeasonAwards;
   table: StandingRow[];
   userTeamId: number;
+  promoted: number[];
+  relegated: number[];
+  playoffs: PlayoffRecord[];
 }
 
 export interface TransferRecord {
@@ -354,7 +424,7 @@ export interface TransferRecord {
   loan?: 'start' | 'end';
 }
 
-export type OfferKind = 'transfer' | 'loan';
+export type OfferKind = 'transfer' | 'loan' | 'renewal';
 export type OfferStatus = 'pending' | 'countered' | 'accepted' | 'rejected' | 'expired' | 'withdrawn';
 
 /**
@@ -381,6 +451,18 @@ export interface TransferOffer {
   day: number;
   /** Short explanation shown in the inbox (why rejected, etc.). */
   note?: string;
+  /** Contract length proposed (transfers and renewals). */
+  years?: number;
+  /** Hidden: the other side's walk-away price (minimum to sell, maximum to buy). */
+  reserve?: number;
+  /** Hidden: the player's minimum acceptable salary. */
+  salaryReserve?: number;
+  /** Salary the player currently asks (shown). */
+  salaryAsk?: number;
+  /** Hidden: how many more rounds of haggling they accept. */
+  patience?: number;
+  /** Rounds of negotiation so far. */
+  rounds?: number;
 }
 
 export type SeasonPhase = 'regular' | 'seasonOver' | 'offseason';

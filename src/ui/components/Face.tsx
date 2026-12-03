@@ -21,6 +21,8 @@ const SKIN_WEIGHTS: Record<string, number[]> = {
   french: [2, 3, 2, 1.5, 1, 1, 1, 0.8],
   portuguese: [1, 2, 3, 3, 2, 2, 1.5, 1],
   arabic: [0, 1, 3, 4, 2, 1, 0, 0],
+  greek: [1.5, 3, 3, 2, 0.6, 0.2, 0.1, 0],
+  turkish: [1, 3, 3.5, 2.5, 0.8, 0.2, 0, 0],
   westafrican: [0, 0, 0, 0, 1, 3, 4, 3],
 };
 const HAIR = ['#17110d', '#2e1d13', '#4a2f1d', '#74492a', '#b98a52', '#8c3f1d'];

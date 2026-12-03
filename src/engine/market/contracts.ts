@@ -1,5 +1,7 @@
 import { CONTRACTS } from '../config';
 import { clubPayroll } from '../finance/finance';
+import { negotiateRenewal } from './negotiation';
+import { playerEcon, wageFactor } from '../leagues/economy';
 import { loanedOut, squadOf } from '../league/game';
 import { ageOf, playerOvr, roundMoney, salaryDemand } from '../ratings';
 import { Rng } from '../rng';
@@ -22,7 +24,8 @@ export function expiringPlayers(state: GameState, teamId: number): Player[] {
 export function renewalAsk(state: GameState, p: Player): number {
   const r = Rng.fromSeed(`${state.meta.seed}:ask:${state.meta.season}:${p.id}`);
   const factor = r.float(CONTRACTS.askFactorMin, CONTRACTS.askFactorMax);
-  return roundMoney(salaryDemand(playerOvr(p), ageOf(p, state.meta.season)) * factor);
+  const owner = p.loan ? p.loan.fromTeamId : p.teamId;
+  return roundMoney(salaryDemand(playerOvr(p), ageOf(p, state.meta.season), wageFactor(playerEcon(state, owner))) * factor);
 }
 
 /** Yearly wages paid by a club (first team, academy, players on loan at the club). */
@@ -32,25 +35,29 @@ export function payroll(state: GameState, teamId: number): number {
 
 export type RenewalOutcome =
   | { ok: true; salary: number; expiresSeason: number }
-  | { ok: false; reason: 'tooLow' | 'wageBudget' | 'notExpiring' | 'invalid'; ask: number };
+  | { ok: false; reason: 'tooLow' | 'wageBudget' | 'notExpiring' | 'invalid' | 'refused'; ask: number; message?: string };
 
-/** The user offers `salary` per year for `years` seasons. */
+/**
+ * The user offers `salary` per year for `years` seasons. Players have a
+ * hidden minimum below their request: an offer under it gets a lower counter
+ * request, until the player's patience runs out.
+ */
 export function offerRenewal(state: GameState, playerId: number, salary: number, years: number): RenewalOutcome {
   const p = state.players[playerId];
   const teamId = state.meta.userTeamId;
   if (!p || ((p.teamId !== teamId || p.loan) && p.loan?.fromTeamId !== teamId) || years < 1 || years > CONTRACTS.maxYears || !(salary > 0)) {
     return { ok: false, reason: 'invalid', ask: p ? renewalAsk(state, p) : 0 };
   }
-  const ask = renewalAsk(state, p);
-  if (!expiringPlayers(state, teamId).includes(p)) return { ok: false, reason: 'notExpiring', ask };
-  if (salary < ask) return { ok: false, reason: 'tooLow', ask };
+  const baseAsk = renewalAsk(state, p);
+  if (!expiringPlayers(state, teamId).includes(p)) return { ok: false, reason: 'notExpiring', ask: baseAsk };
   const team = state.teams[teamId];
-  if (payroll(state, teamId) - p.contract.salary + salary > team.finances.wageBudget) {
-    return { ok: false, reason: 'wageBudget', ask };
+  if (payroll(state, teamId) - (p.teamId === teamId ? p.contract.salary : 0) + salary > team.finances.wageBudget) {
+    return { ok: false, reason: 'wageBudget', ask: currentRenewalAsk(state, p) };
   }
-  // A contract signed in the off-season starts with the new season.
-  const first = state.meta.phase === 'offseason' ? state.meta.season : state.meta.season + 1;
-  p.contract = { salary: roundMoney(salary), expiresSeason: first + years - 1 };
+  const talk = negotiateRenewal(state, p, baseAsk, salary, years);
+  if (talk.result === 'refused') return { ok: false, reason: 'refused', ask: baseAsk, message: talk.message };
+  if (talk.result === 'counter') return { ok: false, reason: 'tooLow', ask: talk.ask, message: talk.message };
+  p.contract = { salary: talk.salary, expiresSeason: talk.expiresSeason };
   state.news.push({
     season: state.meta.season,
     kind: 'contract',
@@ -58,5 +65,16 @@ export function offerRenewal(state: GameState, playerId: number, salary: number,
     teamIds: [teamId],
     playerIds: [p.id],
   });
-  return { ok: true, salary: p.contract.salary, expiresSeason: p.contract.expiresSeason };
+  return { ok: true, salary: talk.salary, expiresSeason: talk.expiresSeason };
+}
+
+/** What the player currently asks (his request goes down during the talks). */
+export function currentRenewalAsk(state: GameState, p: Player): number {
+  const o = state.offers.find((x) => x.kind === 'renewal' && x.playerId === p.id && x.season === state.meta.season && x.status !== 'accepted');
+  return o?.salaryAsk ?? renewalAsk(state, p);
+}
+
+/** Whether the player has broken off the renewal talks this season. */
+export function renewalRefused(state: GameState, p: Player): boolean {
+  return state.offers.some((x) => x.kind === 'renewal' && x.playerId === p.id && x.season === state.meta.season && x.status === 'rejected');
 }

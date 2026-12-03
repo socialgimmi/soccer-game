@@ -7,7 +7,11 @@
  */
 
 import { GENERATION, OVR_WEIGHTS, TRAINING, TRANSFERS, YOUTH } from '../config';
+import { leagueContext } from '../generator/world';
+import { playerEcon, wageFactor } from '../leagues/economy';
+import { LEAGUE_BY_ID } from '../leagues/leagues';
 import { squadOf, youthOf } from '../league/game';
+import { addPlayer } from '../league/roster';
 import { maxRoster, transferPlayer } from '../market/transfers';
 import { expectedChange } from '../progression/develop';
 import { ageOf, clampRating, computeOvr, playerOvr, roundMoney, salaryDemand } from '../ratings';
@@ -78,7 +82,7 @@ export function scoutedPotential(state: GameState, p: Player): { low: number; hi
 function professionalContract(state: GameState, p: Player): void {
   const start = state.meta.phase === 'offseason' ? state.meta.season : state.meta.season + 1;
   p.contract = {
-    salary: roundMoney(salaryDemand(playerOvr(p), ageOf(p, state.meta.season))),
+    salary: roundMoney(salaryDemand(playerOvr(p), ageOf(p, state.meta.season), wageFactor(playerEcon(state, p.teamId)))),
     expiresSeason: Math.max(p.contract.expiresSeason, start + 2),
   };
 }
@@ -141,14 +145,20 @@ function teamLevel(state: GameState, teamId: number): number {
 /** New academy players for every club. Returns how many joined. */
 export function academyIntake(state: GameState, rng: Rng): number {
   let total = 0;
-  const leagueLevel = state.teams.reduce((s, t) => s + teamLevel(state, t.id), 0) / state.teams.length;
+  // Level of each league (the academy intake leans towards it).
+  const leagueLevels = new Map<string, number>();
+  for (const t of state.teams) leagueLevels.set(t.leagueId, (leagueLevels.get(t.leagueId) ?? 0) + teamLevel(state, t.id));
+  const counts = new Map<string, number>();
+  for (const t of state.teams) counts.set(t.leagueId, (counts.get(t.leagueId) ?? 0) + 1);
   for (const team of state.teams) {
+    const leagueLevel = (leagueLevels.get(team.leagueId) ?? 0) / (counts.get(team.leagueId) ?? 1);
     const youthLevel = team.finances.youthLevel;
     const n = rng.int(YOUTH.perTeamMin, YOUTH.perTeamMax) + (youthLevel >= 4 ? 1 : 0);
     const level = teamLevel(state, team.id) * (1 - YOUTH.leagueLevelWeight) + leagueLevel * YOUTH.leagueLevelWeight;
     for (let i = 0; i < n; i++) {
-      const p = makeYouthPlayer(rng, { id: state.nextPlayerId++, teamId: team.id, level, youthLevel, season: state.meta.season });
-      state.players[p.id] = p;
+      const league = LEAGUE_BY_ID[team.leagueId];
+      const p = makeYouthPlayer(rng, { id: state.nextPlayerId++, teamId: team.id, level, youthLevel, season: state.meta.season, ctx: league ? leagueContext(league) : undefined });
+      addPlayer(state, p);
       total++;
       if (team.id === state.meta.userTeamId) {
         state.news.push({
@@ -168,7 +178,8 @@ export function academyIntake(state: GameState, rng: Rng): number {
 export function extendAcademyContracts(state: GameState): void {
   for (const p of Object.values(state.players)) {
     if (p.retired || p.squad !== 'youth' || p.teamId === null) continue;
-    p.contract = { salary: Math.min(p.contract.salary, roundMoney(salaryDemand(playerOvr(p), ageOf(p, state.meta.season)))), expiresSeason: Math.max(p.contract.expiresSeason, state.meta.season + 1) };
+    const wf = wageFactor(playerEcon(state, p.teamId));
+    p.contract = { salary: Math.min(p.contract.salary, roundMoney(salaryDemand(playerOvr(p), ageOf(p, state.meta.season), wf))), expiresSeason: Math.max(p.contract.expiresSeason, state.meta.season + 1) };
   }
 }
 

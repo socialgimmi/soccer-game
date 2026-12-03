@@ -39,11 +39,21 @@ export function doubleRoundRobin(teamIds: number[], rng: Rng): Pairing[] {
   return [...half, ...second];
 }
 
+/** Round robin with `cycles` meetings per pair (2 = home and away, 4 = twice each). */
+export function roundRobin(teamIds: number[], rng: Rng, cycles: number): Pairing[] {
+  const first = doubleRoundRobin(teamIds, rng);
+  if (cycles <= 2) return first;
+  const per = first.reduce((m, p) => Math.max(m, p.round), 0);
+  const second = doubleRoundRobin(teamIds, rng).map((p) => ({ ...p, round: p.round + per }));
+  return [...first, ...second];
+}
+
 export function buildFixtures(
   pairings: Pairing[],
   competitionId: string,
   season: number,
   firstId: number,
+  dayOf: (round: number) => number = (r) => r,
 ): Fixture[] {
   return pairings
     .slice()
@@ -53,6 +63,7 @@ export function buildFixtures(
       competitionId,
       season,
       round: p.round,
+      day: dayOf(p.round),
       homeId: p.homeId,
       awayId: p.awayId,
       result: null,

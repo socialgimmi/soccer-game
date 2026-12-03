@@ -1,13 +1,16 @@
 import { autoTactics } from '../ai/lineup';
-import { LEAGUE } from '../config';
+import { competitionIdOf, dayOfRound, GROUP_LABELS, LEAGUES, type LeagueDef } from '../leagues/leagues';
 import { generateWorld } from '../generator/world';
 import { Rng } from '../rng';
-import type { GameState, Player } from '../types';
-import { buildFixtures, doubleRoundRobin } from './schedule';
+import type { GameState, Player, Team } from '../types';
+import { teamPlayers } from './roster';
+import { buildFixtures, roundRobin } from './schedule';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export interface NewGameOptions {
+  /** Only these leagues (default: all). Used by tests and quick games. */
+  leagues?: readonly string[];
   seed: string;
   managerName: string;
   userTeamId: number;
@@ -19,12 +22,12 @@ export interface NewGameOptions {
 
 /** First-team squad (including players on loan at the club). */
 export function squadOf(state: Pick<GameState, 'players'>, teamId: number): Player[] {
-  return Object.values(state.players).filter((p) => p.teamId === teamId && !p.retired && p.squad !== 'youth');
+  return teamPlayers(state, teamId).filter((p) => p.squad !== 'youth');
 }
 
 /** Youth academy of a club. */
 export function youthOf(state: Pick<GameState, 'players'>, teamId: number): Player[] {
-  return Object.values(state.players).filter((p) => p.teamId === teamId && !p.retired && p.squad === 'youth');
+  return teamPlayers(state, teamId).filter((p) => p.squad === 'youth');
 }
 
 /** Players owned by a club and currently on loan elsewhere. */
@@ -32,22 +35,43 @@ export function loanedOut(state: Pick<GameState, 'players'>, teamId: number): Pl
   return Object.values(state.players).filter((p) => !p.retired && p.loan?.fromTeamId === teamId);
 }
 
+/** Leagues present in the game (some tests and quick games use a subset). */
+export function activeLeagues(state: Pick<GameState, 'teams'>): LeagueDef[] {
+  const ids = new Set(state.teams.map((t) => t.leagueId));
+  return LEAGUES.filter((l) => ids.has(l.id));
+}
+
+/** Competition id of a team's current league (and group). */
+export function teamCompetition(team: Pick<Team, 'leagueId' | 'group'>): string {
+  return competitionIdOf(team.leagueId, team.group);
+}
+
 /**
- * Creates the fixtures and competition for `season` and stores them in the
- * state (used for the first season and, later, for every new season).
+ * Creates the fixtures and competitions of `season` for every league and
+ * group, spread over the shared calendar of matchdays.
  */
 export function scheduleSeason(state: GameState, season: number): void {
-  const teamIds = state.teams.filter((t) => t.leagueId === LEAGUE.competitionId).map((t) => t.id);
-  const rng = Rng.fromSeed(`${state.meta.seed}:schedule:${season}`);
-  const firstId = state.fixtures.reduce((m, f) => Math.max(m, f.id), 0) + 1;
-  state.competitions = state.competitions.filter((c) => c.season !== season || c.id !== LEAGUE.competitionId);
-  state.competitions.push({ id: LEAGUE.competitionId, name: LEAGUE.name, type: 'league', season, teamIds });
-  state.fixtures.push(...buildFixtures(doubleRoundRobin(teamIds, rng), LEAGUE.competitionId, season, firstId));
+  let nextId = state.fixtures.reduce((m, f) => Math.max(m, f.id), 0) + 1;
+  state.competitions = state.competitions.filter((c) => c.season !== season);
+  for (const league of activeLeagues(state)) {
+    const groups = league.groups > 1 ? GROUP_LABELS.slice(0, league.groups) : [null];
+    for (const group of groups) {
+      const compId = competitionIdOf(league.id, group);
+      const teamIds = state.teams.filter((t) => t.leagueId === league.id && (t.group ?? null) === group).map((t) => t.id);
+      if (teamIds.length < 2) continue;
+      const rng = Rng.fromSeed(`${state.meta.seed}:schedule:${season}:${compId}`);
+      const name = group ? `${league.name} · Girone ${group}` : league.name;
+      state.competitions.push({ id: compId, name, type: 'league', season, teamIds });
+      const fixtures = buildFixtures(roundRobin(teamIds, rng, league.cycles), compId, season, nextId, (r) => dayOfRound(league, r));
+      nextId += fixtures.length;
+      state.fixtures.push(...fixtures);
+    }
+  }
 }
 
 /** Builds a complete new game. The world depends only on the seed. */
 export function createGame(opts: NewGameOptions): GameState {
-  const world = generateWorld(opts.seed);
+  const world = generateWorld(opts.seed, opts.leagues);
   if (!world.teams.some((t) => t.id === opts.userTeamId)) throw new Error(`Unknown team ${opts.userTeamId}`);
   const userTeam = world.teams[opts.userTeamId];
   const state: GameState = {

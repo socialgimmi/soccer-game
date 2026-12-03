@@ -19,7 +19,7 @@ export interface FlagSpec {
   dir: 'h' | 'v';
   stripes: readonly string[];
   ratios?: readonly number[];
-  symbol?: 'circle' | 'cross' | 'nordic' | 'diamond' | 'star' | 'sun' | 'checker' | 'stgeorge';
+  symbol?: 'circle' | 'cross' | 'nordic' | 'diamond' | 'star' | 'sun' | 'checker' | 'stgeorge' | 'canton' | 'crescent';
   symbolColor?: string;
   symbolColor2?: string;
 }
@@ -125,6 +125,18 @@ const STYLES: readonly NameStyle[] = [
     surnameEnds: ['ali', 'aoui', 'idi', 'ani', 'iri', 'ouni', 'adi', 'oussi', 'ari'],
   },
   {
+    id: 'greek',
+    firstNames: ['Giorgos', 'Dimitris', 'Kostas', 'Nikos', 'Giannis', 'Christos', 'Panagiotis', 'Vasilis', 'Thanasis', 'Stelios', 'Manolis', 'Petros', 'Lefteris', 'Andreas', 'Michalis', 'Fotis'],
+    surnameStarts: ['Papa', 'Kara', 'Niko', 'Geor', 'Kon', 'Dimi', 'Vlach', 'Mavro', 'Stav', 'Chris', 'Theo', 'Kal'],
+    surnameEnds: ['poulos', 'idis', 'akis', 'opoulos', 'iou', 'atos', 'elis', 'oglou', 'aris', 'tsis'],
+  },
+  {
+    id: 'turkish',
+    firstNames: ['Emre', 'Burak', 'Mert', 'Arda', 'Kerem', 'Ozan', 'Cengiz', 'Hakan', 'Yusuf', 'Okay', 'Berkan', 'Kaan', 'Semih', 'Baris', 'Umut', 'Cenk', 'Irfan', 'Efe'],
+    surnameStarts: ['Yil', 'Kay', 'Demir', 'Ak', 'Kara', 'Ozt', 'Cel', 'Sahin', 'Ars', 'Gun', 'Tek', 'Bas'],
+    surnameEnds: ['maz', 'dag', 'kaya', 'soy', 'turk', 'oglu', 'can', 'han', 'er', 'ci'],
+  },
+  {
     id: 'english',
     firstNames: ['Jack', 'Harry', 'Callum', 'Mason', 'Jordan', 'Ryan', 'Connor', 'Liam', 'Kyle', 'Jamie', 'Declan', 'Ben', 'Joe', 'Tom', 'Luke', 'Sean', 'Aidan', 'Cian'],
     surnameStarts: ['Ash', 'Brad', 'Carr', 'Dun', 'Glen', 'Har', 'Kil', 'Mor', 'Pen', 'Tre', 'Whit', 'Fair'],
@@ -164,6 +176,8 @@ export const REGIONS: readonly Region[] = [
   { id: 'ma', name: 'Marocco', code: 'MAR', style: 'arabic', weight: 3, flag: { ...h('#c1272d'), symbol: 'star', symbolColor: '#006233' } },
   { id: 'en', name: 'Inghilterra', code: 'ENG', style: 'english', weight: 2, flag: { ...h('#ffffff'), symbol: 'stgeorge', symbolColor: '#ce1124' } },
   { id: 'ie', name: 'Irlanda', code: 'IRL', style: 'english', weight: 1, flag: v('#169b62', '#ffffff', '#ff883e') },
+  { id: 'gr', name: 'Grecia', code: 'GRE', style: 'greek', weight: 2, flag: { ...h('#0d5eaf', '#ffffff', '#0d5eaf', '#ffffff', '#0d5eaf', '#ffffff', '#0d5eaf', '#ffffff', '#0d5eaf'), symbol: 'canton', symbolColor: '#ffffff' } },
+  { id: 'tr', name: 'Turchia', code: 'TUR', style: 'turkish', weight: 2, flag: { ...h('#e30a17'), symbol: 'crescent', symbolColor: '#ffffff' } },
 ];
 
 export const REGION_BY_ID: Record<string, Region> = Object.fromEntries(REGIONS.map((r) => [r.id, r]));

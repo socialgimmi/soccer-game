@@ -7,7 +7,9 @@
 import { autoTactics, repairTactics } from '../ai/lineup';
 import { GENERATION, MARKET, TRANSFERS } from '../config';
 import { clubPayroll, payTransfer } from '../finance/finance';
+import { playerEcon, teamEcon, wageFactor } from '../leagues/economy';
 import { squadOf } from '../league/game';
+import { invalidateRoster } from '../league/roster';
 import { ageOf, playerOvr, roundMoney, salaryDemand } from '../ratings';
 import type { GameState, Player } from '../types';
 
@@ -23,9 +25,14 @@ export function ownerOf(p: Player): number | null {
   return p.loan ? p.loan.fromTeamId : p.teamId;
 }
 
-/** Salary a player asks to join `buyerId` (more if the club is less prestigious than his current one). */
+/**
+ * Salary a player asks to join `buyerId`: what his level is worth in the
+ * buyer's league (never less than 85% of what he earns now), more if the club
+ * is less prestigious than his current one.
+ */
 export function joiningSalary(state: GameState, p: Player, buyerId?: number): number {
-  const base = Math.max(p.contract.salary, salaryDemand(playerOvr(p), ageOf(p, state.meta.season)));
+  const econ = buyerId !== undefined ? teamEcon(state.teams[buyerId]) : playerEcon(state, p.teamId);
+  const base = Math.max(p.contract.salary * 0.85, salaryDemand(playerOvr(p), ageOf(p, state.meta.season), wageFactor(econ)));
   if (buyerId === undefined || p.teamId === null) return roundMoney(base);
   const gap = state.teams[p.teamId].reputation - state.teams[buyerId].reputation;
   return roundMoney(base * (1 + Math.max(0, gap) * MARKET.reputationWageFactor));
@@ -66,6 +73,7 @@ function newsFor(state: GameState, text: string, teams: number[], p: Player): vo
 
 /** Permanent move (with fee and new contract). No checks: callers validate first. */
 export function transferPlayer(state: GameState, p: Player, toTeamId: number | null, fee: number, salary?: number): void {
+  invalidateRoster(state);
   const from = p.teamId;
   payTransfer(state, toTeamId, from, fee);
   p.teamId = toTeamId;
@@ -95,6 +103,7 @@ export function transferPlayer(state: GameState, p: Player, toTeamId: number | n
 
 /** Loan until the end of the current (or upcoming, in the off-season) season. */
 export function loanPlayer(state: GameState, p: Player, toTeamId: number, fee: number): void {
+  invalidateRoster(state);
   const from = p.teamId!;
   payTransfer(state, toTeamId, from, fee);
   p.teamId = toTeamId;
@@ -110,6 +119,7 @@ export function loanPlayer(state: GameState, p: Player, toTeamId: number, fee: n
 /** Ends a loan: the player goes back to his club. */
 export function endLoan(state: GameState, p: Player): void {
   if (!p.loan) return;
+  invalidateRoster(state);
   const from = p.teamId;
   const back = p.loan.fromTeamId;
   p.loan = null;

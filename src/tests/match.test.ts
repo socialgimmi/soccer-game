@@ -195,7 +195,7 @@ describe('simulateMatch', () => {
   });
 
   it('gives realistic goal averages across a generated league', () => {
-    const world = generateWorld('league-avg');
+    const world = generateWorld('league-avg', ['it1']);
     const sides = world.teams.map((t) => {
       const squad = Object.values(world.players).filter((p) => p.teamId === t.id);
       return side(squad, t.id, '4-4-2', true);

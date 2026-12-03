@@ -1,23 +1,36 @@
 /**
- * Club economy: tickets, merchandising, TV and sponsors come in; wages,
- * stadium upkeep and youth academy costs go out, round by round. Cash pays
- * for transfers and investments (stadium expansion, shops, youth academy).
+ * Club economy. Money comes from tickets and season tickets, merchandising,
+ * TV and sponsors (plus prizes, parachute payments and sales); it goes out on
+ * wages, stadium upkeep, academy, training centre, loan repayments and
+ * purchases, matchday by matchday. Every amount scales with the economy of
+ * the club's league (LeagueDef.econ): a Premier club lives in a richer world
+ * than a Serie C club. Cash pays for transfers and investments.
  */
 
-import { FINANCE, GENERATION, LEAGUE } from '../config';
+import { ECONOMY, FINANCE } from '../config';
+import { teamEcon } from '../leagues/economy';
+import { LEAGUE_BY_ID, leagueRounds, SEASON_DAYS } from '../leagues/leagues';
+import { teamPlayers } from '../league/roster';
 import { roundMoney } from '../ratings';
-import type { GameState, Ledger, StandingRow, Team, TeamFinances } from '../types';
+import { Rng } from '../rng';
+import type { GameState, Ledger, SponsorDeal, StandingRow, Team, TeamFinances } from '../types';
 
 export function emptyLedger(): Ledger {
   return {
     tickets: 0,
+    seasonTickets: 0,
     merch: 0,
     tv: 0,
+    sponsor: 0,
     prizes: 0,
     transfersIn: 0,
+    loanIn: 0,
     wages: 0,
     maintenance: 0,
     youth: 0,
+    training: 0,
+    interest: 0,
+    loanRepaid: 0,
     investments: 0,
     transfersOut: 0,
     homeGames: 0,
@@ -25,11 +38,13 @@ export function emptyLedger(): Ledger {
   };
 }
 
+/** Operating income (loans excluded). */
 export function ledgerIncome(l: Ledger): number {
-  return l.tickets + l.merch + l.tv + l.prizes + l.transfersIn;
+  return l.tickets + l.seasonTickets + l.merch + l.tv + l.sponsor + l.prizes + l.transfersIn;
 }
+/** Operating expenses (loan principal repayments excluded, interest included). */
 export function ledgerExpenses(l: Ledger): number {
-  return l.wages + l.maintenance + l.youth + l.investments + l.transfersOut;
+  return l.wages + l.maintenance + l.youth + l.training + l.interest + l.investments + l.transfersOut;
 }
 
 /** (reputation / 100)³, 0-1. */
@@ -37,29 +52,47 @@ export function clubSize(reputation: number): number {
   return (Math.max(0, Math.min(100, reputation)) / 100) ** 3;
 }
 
-export function referenceTicketPrice(reputation: number): number {
-  return Math.round(FINANCE.ticketPriceBase + FINANCE.ticketPricePerRep * reputation);
+function ticketEcon(econ: number): number {
+  return Math.pow(econ, ECONOMY.ticketEconExponent);
 }
 
+export function referenceTicketPrice(reputation: number, econ = 1): number {
+  return Math.max(FINANCE.minTicketPrice, Math.round((FINANCE.ticketPriceBase + FINANCE.ticketPricePerRep * reputation) * ticketEcon(econ)));
+}
+
+export function referenceSeasonTicketPrice(team: Team): number {
+  return Math.round(referenceTicketPrice(team.reputation, teamEcon(team)) * FINANCE.seasonTicketGames);
+}
+
+/** Matchdays in a season (all leagues share the same calendar). */
 export function seasonRounds(): number {
-  return (LEAGUE.numTeams - 1) * 2;
+  return SEASON_DAYS;
 }
 
-/** Players paid by a club: its squads, plus players it has loaned out are paid by the borrower. */
-export function clubPayroll(state: GameState, teamId: number): number {
+/** Home games of a club's league season. */
+export function homeGamesPerSeason(team: Team): number {
+  const l = LEAGUE_BY_ID[team.leagueId];
+  return l ? leagueRounds(l) / 2 : 19;
+}
+
+/** Yearly wages paid by a club (its squads and players on loan at the club). */
+export function clubPayroll(state: Pick<GameState, 'players'>, teamId: number): number {
   let sum = 0;
-  for (const p of Object.values(state.players)) {
-    if (!p.retired && p.teamId === teamId) sum += p.contract.salary;
-  }
+  for (const p of teamPlayers(state, teamId)) sum += p.contract.salary;
   return sum;
 }
 
-export function tvIncome(reputation: number): number {
-  return FINANCE.tvBase + FINANCE.tvPerSize * clubSize(reputation);
+export function tvIncome(team: Team): number {
+  return (FINANCE.tvBase + FINANCE.tvPerSize * clubSize(team.reputation)) * teamEcon(team);
 }
 
-export function merchIncome(f: TeamFinances, formFactor = 1): number {
-  return f.fans * FINANCE.merchPerFan * (1 + FINANCE.merchLevelBonus * (f.merchLevel - 1)) * formFactor;
+export function merchIncome(team: Team, formFactor = 1): number {
+  const f = team.finances;
+  return f.fans * FINANCE.merchPerFan * (1 + FINANCE.merchLevelBonus * (f.merchLevel - 1)) * formFactor * teamEcon(team);
+}
+
+export function sponsorIncome(team: Team): number {
+  return team.finances.sponsor?.perSeason ?? 0;
 }
 
 /** Form multiplier (1 ± formEffect) from the last results. */
@@ -69,84 +102,132 @@ export function formFactor(row: StandingRow | undefined): number {
   return 1 + FINANCE.formEffect * score;
 }
 
-/** Spectators wanting a ticket for a home game. */
+/** Spectators wanting a ticket for a home game (season-ticket holders included). */
 export function ticketDemand(team: Team, form = 1): number {
   const f = team.finances;
-  const ref = referenceTicketPrice(team.reputation);
+  const ref = referenceTicketPrice(team.reputation, teamEcon(team));
   const priceFactor = Math.pow(ref / Math.max(1, f.ticketPrice), FINANCE.priceElasticity);
   return f.fans * FINANCE.attendanceShare * priceFactor * form;
 }
 
+/** Season tickets the club can sell at its season-ticket price. */
+export function seasonTicketDemand(team: Team): number {
+  const f = team.finances;
+  const ref = referenceSeasonTicketPrice(team);
+  const base = f.fans * FINANCE.attendanceShare * FINANCE.seasonTicketShare;
+  const priceFactor = Math.pow(ref / Math.max(1, f.seasonTicketPrice), FINANCE.seasonTicketElasticity);
+  return Math.round(Math.min(f.stadiumCapacity * FINANCE.seasonTicketMaxShare, base * priceFactor));
+}
+
+/** Total crowd of a home game: season-ticket holders plus match tickets. */
 export function attendance(team: Team, form = 1): number {
-  return Math.round(Math.min(team.finances.stadiumCapacity, ticketDemand(team, form)));
+  const f = team.finances;
+  const holders = Math.min(f.seasonTicketHolders, f.stadiumCapacity);
+  const matchBuyers = Math.max(0, ticketDemand(team, form) - holders * 0.5);
+  return Math.round(Math.min(f.stadiumCapacity, holders + matchBuyers));
 }
 
 /** Expected income of a full season with the current settings (for the board and the UI). */
 export function projectedRevenue(team: Team): number {
-  const rounds = seasonRounds();
-  const tickets = attendance(team) * team.finances.ticketPrice * (rounds / 2);
-  return tickets + merchIncome(team.finances) + tvIncome(team.reputation);
+  const f = team.finances;
+  const games = homeGamesPerSeason(team);
+  const crowd = attendance(team);
+  const matchTickets = Math.max(0, crowd - Math.min(f.seasonTicketHolders, crowd)) * f.ticketPrice * games;
+  const seasonTickets = f.seasonTicketHolders * f.seasonTicketPrice;
+  return matchTickets + seasonTickets + merchIncome(team) + tvIncome(team) + sponsorIncome(team) + f.parachute;
 }
 
-/** Expected yearly running costs (excluding wages). */
+/** Expected yearly running costs (excluding wages and loans). */
 export function projectedCosts(team: Team): number {
-  return team.finances.stadiumCapacity * FINANCE.maintenancePerSeat + FINANCE.youthCost[team.finances.youthLevel];
+  const econ = teamEcon(team);
+  const f = team.finances;
+  return (f.stadiumCapacity * FINANCE.maintenancePerSeat + FINANCE.youthCost[f.youthLevel] + FINANCE.trainingCost[f.trainingLevel]) * econ;
+}
+
+export function loanInstalment(team: Team): number {
+  const l = team.finances.bankLoan;
+  if (!l) return 0;
+  return (l.perDay + (l.remaining * l.rate) / SEASON_DAYS) * SEASON_DAYS;
 }
 
 export function boardWageBudget(team: Team): number {
-  return roundMoney((projectedRevenue(team) - projectedCosts(team)) * FINANCE.wageBudgetShare);
+  return roundMoney(Math.max(0, projectedRevenue(team) - projectedCosts(team) - loanInstalment(team)) * FINANCE.wageBudgetShare);
 }
 
 /** Finances of a newly generated club. */
-export function initialFinances(reputation: number): TeamFinances {
+export function initialFinances(reputation: number, econ = 1): TeamFinances {
   const size = clubSize(reputation);
   const fans = Math.round(FINANCE.fansBase + FINANCE.fansPerSize * size);
-  const ticketPrice = referenceTicketPrice(reputation);
+  const ticketPrice = referenceTicketPrice(reputation, econ);
   const demand = fans * FINANCE.attendanceShare;
-  const capacity = Math.max(FINANCE.minCapacity, Math.round((demand * FINANCE.initialCapacityRatio) / 1000) * 1000);
-  return {
-    cash: roundMoney(FINANCE.cashBase + FINANCE.cashPerSize * size),
+  const capacity = Math.max(FINANCE.minCapacity * Math.min(1, econ + 0.4), Math.round((demand * FINANCE.initialCapacityRatio) / 1000) * 1000);
+  const finances: TeamFinances = {
+    cash: roundMoney((FINANCE.cashBase + FINANCE.cashPerSize * size) * econ),
     wageBudget: 0,
     fans,
-    stadiumCapacity: Math.min(FINANCE.maxCapacity, capacity),
+    stadiumCapacity: Math.min(FINANCE.maxCapacity, Math.round(capacity / 500) * 500),
     stadiumExpansion: null,
     ticketPrice,
     merchLevel: 1,
     youthLevel: reputation >= 80 ? 3 : reputation >= 60 ? 2 : 1,
+    trainingLevel: reputation >= 80 ? 3 : reputation >= 55 ? 2 : 1,
+    seasonTicketPrice: Math.round(ticketPrice * FINANCE.seasonTicketGames),
+    seasonTicketHolders: 0,
+    sponsor: null,
+    sponsorOffers: [],
+    bankLoan: null,
+    parachute: 0,
     ledger: emptyLedger(),
     lastLedger: null,
   };
+  return finances;
 }
 
 /**
- * Money flows of one round for every club. `homeTeams` played at home this
- * round; `table` gives the current form.
+ * Money flows of one matchday for every club. `homeTeams` played at home on
+ * this day; `formOf` gives the current form.
  */
-export function processRoundFinances(state: GameState, homeTeams: Set<number>, table: StandingRow[]): void {
-  const rounds = seasonRounds();
+export function processDayFinances(state: GameState, homeTeams: Set<number>, formOf: (teamId: number) => number): void {
+  const days = SEASON_DAYS;
   for (const team of state.teams) {
     const f = team.finances;
     const L = f.ledger;
-    const form = formFactor(table.find((r) => r.teamId === team.id));
-    const tv = tvIncome(team.reputation) / rounds;
-    const merch = merchIncome(f, form) / rounds;
-    const wages = clubPayroll(state, team.id) / rounds;
-    const maintenance = (f.stadiumCapacity * FINANCE.maintenancePerSeat) / rounds;
-    const youth = FINANCE.youthCost[f.youthLevel] / rounds;
+    const econ = teamEcon(team);
+    const form = formOf(team.id);
+    const tv = (tvIncome(team) + f.parachute) / days;
+    const merch = merchIncome(team, form) / days;
+    const sponsor = sponsorIncome(team) / days;
+    const wages = clubPayroll(state, team.id) / days;
+    const maintenance = (f.stadiumCapacity * FINANCE.maintenancePerSeat * econ) / days;
+    const youth = (FINANCE.youthCost[f.youthLevel] * econ) / days;
+    const training = (FINANCE.trainingCost[f.trainingLevel] * econ) / days;
     let tickets = 0;
     if (homeTeams.has(team.id)) {
       const crowd = attendance(team, form);
-      tickets = crowd * f.ticketPrice;
+      const payers = Math.max(0, crowd - Math.min(f.seasonTicketHolders, crowd));
+      tickets = payers * f.ticketPrice;
       L.homeGames++;
       L.attendance += crowd;
     }
+    let interest = 0;
+    let repaid = 0;
+    if (f.bankLoan) {
+      interest = (f.bankLoan.remaining * f.bankLoan.rate) / days;
+      repaid = Math.min(f.bankLoan.remaining, f.bankLoan.perDay);
+      f.bankLoan.remaining -= repaid;
+      if (f.bankLoan.remaining <= 1) f.bankLoan = null;
+    }
     L.tv += tv;
     L.merch += merch;
+    L.sponsor += sponsor;
     L.tickets += tickets;
     L.wages += wages;
     L.maintenance += maintenance;
     L.youth += youth;
-    f.cash += tv + merch + tickets - wages - maintenance - youth;
+    L.training += training;
+    L.interest += interest;
+    L.loanRepaid += repaid;
+    f.cash += tv + merch + sponsor + tickets - wages - maintenance - youth - training - interest - repaid;
   }
 }
 
@@ -166,7 +247,7 @@ export function payTransfer(state: GameState, buyerId: number | null, sellerId: 
 }
 
 // ---------------------------------------------------------------------------
-// Investments
+// Investments and club management
 // ---------------------------------------------------------------------------
 
 export type InvestResult = { ok: true; cost: number } | { ok: false; reason: string };
@@ -176,14 +257,23 @@ function spend(team: Team, cost: number): void {
   team.finances.ledger.investments += cost;
 }
 
-export function expansionCost(): number {
-  return FINANCE.expansionSeats * FINANCE.seatCost;
+export function expansionCost(team?: Team): number {
+  return roundMoney(FINANCE.expansionSeats * FINANCE.seatCost * (team ? Math.max(0.3, teamEcon(team)) : 1));
+}
+export function merchUpgradeCost(team: Team): number {
+  return roundMoney(FINANCE.merchUpgradeCost[team.finances.merchLevel + 1] * Math.max(0.2, teamEcon(team)));
+}
+export function youthUpgradeCost(team: Team): number {
+  return roundMoney(FINANCE.youthUpgradeCost[team.finances.youthLevel + 1] * Math.max(0.2, teamEcon(team)));
+}
+export function trainingUpgradeCost(team: Team): number {
+  return roundMoney(FINANCE.trainingUpgradeCost[team.finances.trainingLevel + 1] * Math.max(0.2, teamEcon(team)));
 }
 
 export function expandStadium(state: GameState, teamId: number): InvestResult {
   const team = state.teams[teamId];
   const f = team.finances;
-  const cost = expansionCost();
+  const cost = expansionCost(team);
   if (f.stadiumExpansion) return { ok: false, reason: 'Un ampliamento è già in corso.' };
   if (f.stadiumCapacity + FINANCE.expansionSeats > FINANCE.maxCapacity) return { ok: false, reason: 'Lo stadio ha raggiunto la capienza massima.' };
   if (f.cash < cost) return { ok: false, reason: 'Cassa insufficiente.' };
@@ -192,62 +282,141 @@ export function expandStadium(state: GameState, teamId: number): InvestResult {
   return { ok: true, cost };
 }
 
-export function upgradeMerch(state: GameState, teamId: number): InvestResult {
-  const team = state.teams[teamId];
-  const level = team.finances.merchLevel;
-  if (level >= 5) return { ok: false, reason: 'Livello massimo raggiunto.' };
-  const cost = FINANCE.merchUpgradeCost[level + 1];
+function upgrade(team: Team, key: 'merchLevel' | 'youthLevel' | 'trainingLevel', cost: number): InvestResult {
+  if (team.finances[key] >= 5) return { ok: false, reason: 'Livello massimo raggiunto.' };
   if (team.finances.cash < cost) return { ok: false, reason: 'Cassa insufficiente.' };
   spend(team, cost);
-  team.finances.merchLevel = level + 1;
+  team.finances[key]++;
   return { ok: true, cost };
 }
 
+export function upgradeMerch(state: GameState, teamId: number): InvestResult {
+  const t = state.teams[teamId];
+  return t.finances.merchLevel >= 5 ? { ok: false, reason: 'Livello massimo raggiunto.' } : upgrade(t, 'merchLevel', merchUpgradeCost(t));
+}
 export function upgradeYouth(state: GameState, teamId: number): InvestResult {
-  const team = state.teams[teamId];
-  const level = team.finances.youthLevel;
-  if (level >= 5) return { ok: false, reason: 'Livello massimo raggiunto.' };
-  const cost = FINANCE.youthUpgradeCost[level + 1];
-  if (team.finances.cash < cost) return { ok: false, reason: 'Cassa insufficiente.' };
-  spend(team, cost);
-  team.finances.youthLevel = level + 1;
-  return { ok: true, cost };
+  const t = state.teams[teamId];
+  return t.finances.youthLevel >= 5 ? { ok: false, reason: 'Livello massimo raggiunto.' } : upgrade(t, 'youthLevel', youthUpgradeCost(t));
+}
+export function upgradeTraining(state: GameState, teamId: number): InvestResult {
+  const t = state.teams[teamId];
+  return t.finances.trainingLevel >= 5 ? { ok: false, reason: 'Livello massimo raggiunto.' } : upgrade(t, 'trainingLevel', trainingUpgradeCost(t));
 }
 
 export function setTicketPrice(state: GameState, teamId: number, price: number): void {
-  const p = Math.round(Math.max(FINANCE.minTicketPrice, Math.min(FINANCE.maxTicketPrice, price)));
-  state.teams[teamId].finances.ticketPrice = p;
+  state.teams[teamId].finances.ticketPrice = Math.round(Math.max(FINANCE.minTicketPrice, Math.min(FINANCE.maxTicketPrice, price)));
+}
+
+/** Season tickets can be priced in the off-season (sold when the season starts). */
+export function setSeasonTicketPrice(state: GameState, teamId: number, price: number): void {
+  state.teams[teamId].finances.seasonTicketPrice = Math.round(Math.max(FINANCE.minTicketPrice * 5, Math.min(FINANCE.maxTicketPrice * 20, price)));
+}
+
+/** Most the bank lends to a club. */
+export function loanCapacity(team: Team): number {
+  const already = team.finances.bankLoan?.remaining ?? 0;
+  return roundMoney(Math.max(0, projectedRevenue(team) * FINANCE.loanMaxShare - already));
+}
+
+export function loanRate(team: Team): number {
+  return team.finances.cash < 0 ? FINANCE.loanRateDebt : FINANCE.loanRate;
+}
+
+export function takeLoan(state: GameState, teamId: number, amount: number): InvestResult {
+  const team = state.teams[teamId];
+  const f = team.finances;
+  const a = roundMoney(amount);
+  if (a <= 0) return { ok: false, reason: 'Importo non valido.' };
+  if (a > loanCapacity(team)) return { ok: false, reason: 'La banca non concede così tanto.' };
+  const remaining = (f.bankLoan?.remaining ?? 0) + a;
+  f.bankLoan = { principal: (f.bankLoan?.principal ?? 0) + a, remaining, rate: loanRate(team), perDay: remaining / (FINANCE.loanSeasons * SEASON_DAYS) };
+  f.cash += a;
+  f.ledger.loanIn += a;
+  return { ok: true, cost: a };
+}
+
+/** Pays back the whole loan early (no penalty). */
+export function repayLoan(state: GameState, teamId: number): InvestResult {
+  const f = state.teams[teamId].finances;
+  if (!f.bankLoan) return { ok: false, reason: 'Nessun prestito da rimborsare.' };
+  const amount = f.bankLoan.remaining;
+  if (f.cash < amount) return { ok: false, reason: 'Cassa insufficiente.' };
+  f.cash -= amount;
+  f.ledger.loanRepaid += amount;
+  f.bankLoan = null;
+  return { ok: true, cost: amount };
+}
+
+// --- Sponsors -----------------------------------------------------------------
+
+const BRANDS = [
+  'Vela Energia', 'Nordica Assicurazioni', 'Altair Telecom', 'Lumen Bank', 'Orizzonte Viaggi', 'Ferro & Figli', 'Kappa Logistica', 'Solaris Auto',
+  'Aurora Pasta', 'Delta Costruzioni', 'Marea Caffè', 'Polaris Tech', 'Zenit Gas', 'Corallo Mobili', 'Atlas Cargo', 'Riva Bevande',
+];
+
+/** Summer sponsor offers: guaranteed money vs performance bonus vs long deal. */
+export function makeSponsorOffers(state: GameState, team: Team, rng: Rng): SponsorDeal[] {
+  const econ = teamEcon(team);
+  const base = (FINANCE.sponsorBase + FINANCE.sponsorPerSize * clubSize(team.reputation)) * econ;
+  const season = state.meta.season;
+  const names = rng.shuffle(BRANDS);
+  const leagueSize = state.teams.filter((t) => t.leagueId === team.leagueId && t.group === team.group).length;
+  const expected = Math.max(1, Math.round(leagueSize * (1 - (team.reputation - 30) / 80)));
+  return [
+    { name: names[0], perSeason: roundMoney(base * rng.float(1.0, 1.1)), bonus: 0, bonusPosition: 0, untilSeason: season },
+    { name: names[1], perSeason: roundMoney(base * rng.float(0.6, 0.7)), bonus: roundMoney(base * rng.float(0.8, 1.0)), bonusPosition: Math.max(1, expected - 2), untilSeason: season },
+    { name: names[2], perSeason: roundMoney(base * rng.float(0.88, 0.95)), bonus: 0, bonusPosition: 0, untilSeason: season + 2 },
+  ];
+}
+
+export function chooseSponsor(state: GameState, teamId: number, index: number): InvestResult {
+  const f = state.teams[teamId].finances;
+  const offer = f.sponsorOffers[index];
+  if (!offer) return { ok: false, reason: 'Offerta non disponibile.' };
+  if (f.sponsor && f.sponsor.untilSeason >= state.meta.season) return { ok: false, reason: 'Hai già uno sponsor per questa stagione.' };
+  f.sponsor = offer;
+  f.sponsorOffers = [];
+  return { ok: true, cost: 0 };
 }
 
 // ---------------------------------------------------------------------------
-// End of season
+// End and start of season
 // ---------------------------------------------------------------------------
 
 /**
- * Prizes, supporters, reputation and the board's wage budget. `table` is the
- * final table; `expectedOrder` the team ids sorted by pre-season reputation.
+ * Prizes (by final position, scaled by the league), sponsor bonuses,
+ * supporters and reputation for one league table. `expectedOrder` = team ids
+ * sorted by pre-season reputation.
  */
-export function closeSeasonFinances(state: GameState, table: StandingRow[], expectedOrder: number[]): void {
+export function closeLeagueFinances(state: GameState, table: StandingRow[], expectedOrder: number[]): void {
   table.forEach((row, i) => {
     const t = state.teams[row.teamId];
     const f = t.finances;
-    const prize = FINANCE.prizeFirst + ((FINANCE.prizeLast - FINANCE.prizeFirst) * i) / Math.max(1, table.length - 1);
+    const econ = teamEcon(t);
+    const prize = (FINANCE.prizeFirst + ((FINANCE.prizeLast - FINANCE.prizeFirst) * i) / Math.max(1, table.length - 1)) * econ;
     f.cash += prize;
     f.ledger.prizes += prize;
+    if (f.sponsor && f.sponsor.bonus > 0 && i + 1 <= f.sponsor.bonusPosition) {
+      f.cash += f.sponsor.bonus;
+      f.ledger.sponsor += f.sponsor.bonus;
+    }
     const diff = expectedOrder.indexOf(t.id) - i; // positive = better than expected
     f.fans = Math.round(f.fans * (1 + diff * FINANCE.fanGrowthPerPosition + (i === 0 ? FINANCE.championFanBonus : 0)));
-    const base = GENERATION.tierReputation[t.tier] ?? t.reputation;
     const rep = t.reputation + diff * FINANCE.reputationPerPosition;
-    t.reputation = Math.round(Math.max(1, Math.min(100, rep + (base - rep) * FINANCE.reputationRegression)));
+    t.reputation = Math.round(Math.max(1, Math.min(100, rep + (t.baseReputation - rep) * FINANCE.reputationRegression)));
   });
+}
+
+/** Closes every club's books for the season. */
+export function rollLedgers(state: GameState): void {
   for (const t of state.teams) {
     t.finances.lastLedger = t.finances.ledger;
     t.finances.ledger = emptyLedger();
   }
 }
 
-/** At the start of a season: finished stadium works, new wage budgets, CPU ticket prices. */
-export function openSeasonFinances(state: GameState): void {
+/** Off-season: stadium works done, sponsor offers, new wage budgets, CPU prices. */
+export function openSeasonFinances(state: GameState, rng: Rng): void {
   const season = state.meta.season;
   for (const t of state.teams) {
     const f = t.finances;
@@ -255,11 +424,33 @@ export function openSeasonFinances(state: GameState): void {
       f.stadiumCapacity += f.stadiumExpansion.seats;
       f.stadiumExpansion = null;
     }
-    if (t.id !== state.meta.userTeamId) f.ticketPrice = referenceTicketPrice(t.reputation);
-    // The board sets the wage budget from expected revenue; the user's club is
-    // never forced below its current wage bill (it is warned instead).
-    const board = roundMoney(boardWageBudget(t) + Math.max(0, f.cash) * FINANCE.cashToWages);
-    f.wageBudget = t.id === state.meta.userTeamId ? Math.max(board, roundMoney(clubPayroll(state, t.id))) : board;
+    if (f.sponsor && f.sponsor.untilSeason < season) f.sponsor = null;
+    if (!f.sponsor) f.sponsorOffers = makeSponsorOffers(state, t, rng);
+    if (t.id !== state.meta.userTeamId) {
+      f.ticketPrice = referenceTicketPrice(t.reputation, teamEcon(t));
+      f.seasonTicketPrice = referenceSeasonTicketPrice(t);
+      if (!f.sponsor) chooseSponsor(state, t.id, 0);
+    }
+    updateWageBudget(state, t);
+  }
+}
+
+export function updateWageBudget(state: GameState, t: Team): void {
+  const board = roundMoney(boardWageBudget(t) + Math.max(0, t.finances.cash) * FINANCE.cashToWages);
+  // The user's club is never forced below its current wage bill (it is warned instead).
+  t.finances.wageBudget = t.id === state.meta.userTeamId ? Math.max(board, roundMoney(clubPayroll(state, t.id))) : board;
+}
+
+/** Start of the season: season tickets are sold, a sponsor is assigned if none was chosen. */
+export function startSeasonFinances(state: GameState): void {
+  for (const t of state.teams) {
+    const f = t.finances;
+    if (!f.sponsor && f.sponsorOffers.length) chooseSponsor(state, t.id, 0);
+    f.seasonTicketHolders = seasonTicketDemand(t);
+    const income = f.seasonTicketHolders * f.seasonTicketPrice;
+    f.cash += income;
+    f.ledger.seasonTickets += income;
+    updateWageBudget(state, t);
   }
 }
 
@@ -269,11 +460,14 @@ export function cpuInvest(state: GameState): number {
   for (const t of state.teams) {
     if (t.id === state.meta.userTeamId) continue;
     const f = t.finances;
-    const multiple = FINANCE.cpuInvestCashMultiple;
+    const m = FINANCE.cpuInvestCashMultiple;
     const crowdFull = ticketDemand(t) > f.stadiumCapacity * 0.97;
-    if (crowdFull && !f.stadiumExpansion && f.cash > expansionCost() * multiple && expandStadium(state, t.id).ok) n++;
-    if (f.youthLevel < 5 && f.cash > FINANCE.youthUpgradeCost[f.youthLevel + 1] * multiple && upgradeYouth(state, t.id).ok) n++;
-    if (f.merchLevel < 5 && f.cash > FINANCE.merchUpgradeCost[f.merchLevel + 1] * multiple && upgradeMerch(state, t.id).ok) n++;
+    if (crowdFull && !f.stadiumExpansion && f.cash > expansionCost(t) * m && expandStadium(state, t.id).ok) n++;
+    if (f.youthLevel < 5 && f.cash > youthUpgradeCost(t) * m && upgradeYouth(state, t.id).ok) n++;
+    if (f.trainingLevel < 5 && f.cash > trainingUpgradeCost(t) * m && upgradeTraining(state, t.id).ok) n++;
+    if (f.merchLevel < 5 && f.cash > merchUpgradeCost(t) * m && upgradeMerch(state, t.id).ok) n++;
+    // Clubs deep in debt borrow to keep going.
+    if (f.cash < 0 && !f.bankLoan) takeLoan(state, t.id, Math.min(loanCapacity(t), -f.cash * 1.2));
   }
   return n;
 }

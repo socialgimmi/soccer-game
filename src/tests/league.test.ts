@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { LEAGUE, MATCH } from '../engine/config';
+import { MATCH } from '../engine/config';
 import { createGame, squadOf } from '../engine/league/game';
 import { nextRound, playRound, playToEnd, seasonFixtures, totalRounds } from '../engine/league/round';
 import { doubleRoundRobin } from '../engine/league/schedule';
@@ -10,7 +10,8 @@ import { Rng } from '../engine/rng';
 import type { Fixture, GameState, Team } from '../engine/types';
 
 const newGame = (seed = 'stagione') =>
-  createGame({ seed, managerName: 'Test', userTeamId: 0, saveId: 'test', now: 0 });
+  createGame({ seed, managerName: 'Test', userTeamId: 0, saveId: 'test', now: 0, leagues: ['it1'] });
+const COMP = 'it1';
 
 describe('schedule', () => {
   const ids = Array.from({ length: 20 }, (_, i) => i);
@@ -67,6 +68,7 @@ describe('standings', () => {
     homeId,
     awayId,
     result: hg === null ? null : { homeGoals: hg, awayGoals: ag },
+    day: round,
   });
 
   it('computes points, goals and order', () => {
@@ -126,7 +128,7 @@ describe('full season', () => {
   });
 
   it('produces a coherent table', () => {
-    const table = computeStandings(g.teams, g.fixtures, LEAGUE.competitionId, g.meta.season);
+    const table = computeStandings(g.teams, g.fixtures, COMP, g.meta.season);
     expect(table).toHaveLength(20);
     let gf = 0;
     let ga = 0;
@@ -153,7 +155,7 @@ describe('full season', () => {
   });
 
   it('rewards the strongest squads', () => {
-    const table = computeStandings(g.teams, g.fixtures, LEAGUE.competitionId, g.meta.season);
+    const table = computeStandings(g.teams, g.fixtures, COMP, g.meta.season);
     const strength = (teamId: number) => {
       const best = squadOf(g, teamId).map(playerOvr).sort((a, b) => b - a).slice(0, 14);
       return best.reduce((s, x) => s + x, 0);
@@ -169,7 +171,7 @@ describe('full season', () => {
   it('keeps player stats consistent with results', () => {
     const season = g.meta.season;
     for (const team of g.teams) {
-      const row = computeStandings(g.teams, g.fixtures, LEAGUE.competitionId, season).find((r) => r.teamId === team.id)!;
+      const row = computeStandings(g.teams, g.fixtures, COMP, season).find((r) => r.teamId === team.id)!;
       const own = Object.values(g.results).reduce(
         (s, m) => s + m.events.filter((e) => e.type === 'ownGoal' && e.teamId === team.id).length,
         0,

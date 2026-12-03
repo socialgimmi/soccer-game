@@ -6,7 +6,15 @@ import { ROLES, type Player, type Role } from '../types';
 /** Creates one academy player for a club of the given level and academy level. */
 export function makeYouthPlayer(
   rng: Rng,
-  opts: { id: number; teamId: number | null; level: number; youthLevel: number; season: number; role?: Role },
+  opts: {
+    id: number;
+    teamId: number | null;
+    level: number;
+    youthLevel: number;
+    season: number;
+    role?: Role;
+    ctx?: { homeRegionId: string; homeShare: number; wageFactor: number; valueFactor: number };
+  },
 ): Player {
   const age = rng.int(YOUTH.ageMin, YOUTH.ageMax);
   const role = opts.role ?? rng.weighted(ROLES, (r) => GENERATION.rosterTemplate[r]);
@@ -20,5 +28,8 @@ export function makeYouthPlayer(
     teamId: opts.teamId,
     squad: 'youth',
     potentialBonus: bonus * YOUTH.levelPotentialBonus,
+    ...(opts.ctx ?? {}),
+    // Academy players are mostly local.
+    homeShare: Math.min(0.95, (opts.ctx?.homeShare ?? 0.55) + 0.2),
   });
 }

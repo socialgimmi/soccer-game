@@ -1,4 +1,6 @@
 import { GENERATION, LEAGUE, YOUTH } from '../config';
+import { valueFactor, wageFactor } from '../leagues/economy';
+import { GROUP_LABELS, LEAGUES, type LeagueDef } from '../leagues/leagues';
 import { boardWageBudget, initialFinances } from '../finance/finance';
 import { makeYouthPlayer } from '../youth/intake';
 import { FORMATIONS } from '../formations';
@@ -6,7 +8,7 @@ import { roundMoney } from '../ratings';
 import { Rng } from '../rng';
 import { ROLES, type Player, type Role, type Team } from '../types';
 import { generatePlayer, randomAge } from './player';
-import { CLUBS } from './team';
+import { CLUB_DATA } from './clubs';
 
 export interface World {
   teams: Team[];
@@ -35,12 +37,23 @@ export function squadSizes(rng: Rng): Record<Role, number> {
  * Generates one squad around a strength level (average OVR of starters).
  * Returns the new players; ids are taken from `nextId`.
  */
+/** Nationality mix and league economy for the players of a club. */
+export interface SquadContext {
+  homeRegionId: string;
+  homeShare: number;
+  wageFactor: number;
+  valueFactor: number;
+}
+
+const DEFAULT_CONTEXT: SquadContext = { homeRegionId: 'it', homeShare: 0.55, wageFactor: 1, valueFactor: 1 };
+
 export function generateSquad(
   rng: Rng,
   teamId: number,
   strength: number,
   season: number,
   nextId: () => number,
+  ctx: SquadContext = DEFAULT_CONTEXT,
 ): Player[] {
   const sizes = squadSizes(rng);
   const players: Player[] = [];
@@ -74,72 +87,93 @@ export function generateSquad(
         // Veterans tend to have declined.
         target -= Math.max(0, age - 31) * 1.2;
       }
-      players.push(generatePlayer(rng, { id: nextId(), role, age, targetOvr: target, season, teamId }));
+      players.push(generatePlayer(rng, { id: nextId(), role, age, targetOvr: target, season, teamId, ...ctx }));
     }
   }
   return players;
 }
 
-export function generateWorld(seed: string): World {
+/** Context of a league: home country mix (more locals in lower divisions) and economy. */
+export function leagueContext(l: LeagueDef): SquadContext {
+  return { homeRegionId: l.country, homeShare: l.homeShare, wageFactor: wageFactor(l.econ), valueFactor: valueFactor(l.econ) };
+}
+
+/**
+ * Generates the whole football world: every league of LEAGUES (or only the
+ * given ones), its clubs with squads and academies, and free agents.
+ */
+export function generateWorld(seed: string, leagueIds?: readonly string[]): World {
   const rng = Rng.fromSeed(seed);
   const season = LEAGUE.startSeason;
   let id = 1;
   const nextId = () => id++;
-
-  const clubs = CLUBS.slice(0, LEAGUE.numTeams);
   const players: Record<number, Player> = {};
-  const range = GENERATION.teamStrengthMax - GENERATION.teamStrengthMin;
-  const teams: Team[] = clubs.map((club, i) => {
-    // Strength and reputation follow the club tier, with some randomness per seed.
-    const t = Math.max(0, Math.min(1, GENERATION.tierStrength[club.tier] + rng.normal(0, GENERATION.tierStrengthSd)));
-    const strength = GENERATION.teamStrengthMin + t * range;
-    const squad = generateSquad(rng, i, strength, season, nextId);
-    for (const p of squad) players[p.id] = p;
-    const reputation = Math.round(
-      Math.max(30, Math.min(99, GENERATION.tierReputation[club.tier] + rng.normal(0, GENERATION.tierReputationSd))),
-    );
-    const finances = initialFinances(reputation);
-    // Academy.
-    for (let k = 0; k < YOUTH.initialSize; k++) {
-      const y = makeYouthPlayer(rng, { id: nextId(), teamId: i, level: strength, youthLevel: finances.youthLevel, season });
-      players[y.id] = y;
+  const teams: Team[] = [];
+  const leagues = LEAGUES.filter((l) => !leagueIds || leagueIds.includes(l.id));
+
+  for (const league of leagues) {
+    const rows = CLUB_DATA[league.id] ?? [];
+    const ctx = leagueContext(league);
+    for (let g = 0; g < league.groups; g++) {
+      const groupRows = rows.slice(g * league.teams, (g + 1) * league.teams);
+      const n = groupRows.length;
+      groupRows.forEach(([name, abbrev, c1, c2, crest, zone], i) => {
+        // Strongest first: strength and reputation fall along the list, with noise.
+        const t = Math.max(0, Math.min(1, 1 - i / Math.max(1, n - 1) + rng.normal(0, GENERATION.tierStrengthSd)));
+        const strength = league.strength[0] + t * (league.strength[1] - league.strength[0]);
+        const reputation = Math.round(
+          Math.max(10, Math.min(99, league.reputation[0] + t * (league.reputation[1] - league.reputation[0]) + rng.normal(0, GENERATION.tierReputationSd))),
+        );
+        const teamId = teams.length;
+        for (const p of generateSquad(rng, teamId, strength, season, nextId, ctx)) players[p.id] = p;
+        const finances = initialFinances(reputation, league.econ);
+        for (let k = 0; k < YOUTH.initialSize; k++) {
+          const y = makeYouthPlayer(rng, { id: nextId(), teamId, level: strength, youthLevel: finances.youthLevel, season, ctx });
+          players[y.id] = y;
+        }
+        const words = name.split(' ');
+        teams.push({
+          id: teamId,
+          name,
+          city: words.length > 1 ? words.slice(0, -1).join(' ') : name,
+          abbrev,
+          colors: [c1, c2],
+          tier: Math.min(4, 1 + Math.floor((4 * i) / n)),
+          crest,
+          leagueId: league.id,
+          group: league.groups > 1 ? GROUP_LABELS[g] : null,
+          zone,
+          reputation,
+          baseReputation: reputation,
+          finances,
+          tactics: {
+            formation: '4-4-2',
+            lineup: FORMATIONS['4-4-2'].map(() => null),
+            bench: [],
+            autoLineup: true,
+          },
+        });
+      });
     }
-    const team: Team = {
-      id: i,
-      name: club.name,
-      city: club.city,
-      abbrev: club.abbrev,
-      colors: club.colors,
-      tier: club.tier,
-      crest: club.crest,
-      leagueId: LEAGUE.competitionId,
-      reputation,
-      finances,
-      tactics: {
-        formation: '4-4-2',
-        lineup: FORMATIONS['4-4-2'].map(() => null),
-        bench: [],
-        autoLineup: true,
-      },
-    };
-    return team;
-  });
+    // Free agents at the level of the league.
+    for (let i = 0; i < GENERATION.freeAgentsPerLeague * league.groups; i++) {
+      const role = rng.weighted(ROLES, (r) => GENERATION.rosterTemplate[r]);
+      const p = generatePlayer(rng, {
+        id: nextId(),
+        role,
+        age: randomAge(rng),
+        targetOvr: league.strength[0] - GENERATION.freeAgentOvrGap + rng.normal(0, 4),
+        season,
+        teamId: null,
+        ...ctx,
+      });
+      p.contract.expiresSeason = season - 1;
+      players[p.id] = p;
+    }
+  }
   for (const team of teams) {
-    team.finances.wageBudget = Math.max(
-      boardWageBudget(team),
-      roundMoney(Object.values(players).reduce((s, p) => s + (p.teamId === team.id ? p.contract.salary : 0), 0) * 1.05),
-    );
+    const payroll = Object.values(players).reduce((s, p) => s + (p.teamId === team.id ? p.contract.salary : 0), 0);
+    team.finances.wageBudget = Math.max(boardWageBudget(team), roundMoney(payroll * 1.05));
   }
-
-  // Free agents: mostly modest players, a few useful veterans.
-  for (let i = 0; i < GENERATION.freeAgents; i++) {
-    const role = rng.weighted(ROLES, (r) => GENERATION.rosterTemplate[r]);
-    const age = randomAge(rng);
-    const target = GENERATION.teamStrengthMin - GENERATION.freeAgentOvrGap + rng.normal(0, 4);
-    const p = generatePlayer(rng, { id: nextId(), role, age, targetOvr: target, season, teamId: null });
-    p.contract.expiresSeason = season - 1;
-    players[p.id] = p;
-  }
-
   return { teams, players, nextPlayerId: id, season, rng };
 }

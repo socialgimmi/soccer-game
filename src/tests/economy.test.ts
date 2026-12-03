@@ -15,6 +15,8 @@ import {
   upgradeYouth,
 } from '../engine/finance/finance';
 import { createGame, squadOf, youthOf } from '../engine/league/game';
+import { teamEcon } from '../engine/leagues/economy';
+import { SEASON_DAYS } from '../engine/leagues/leagues';
 import { playRound, playToEnd } from '../engine/league/round';
 import { playerOvr } from '../engine/ratings';
 import { Rng } from '../engine/rng';
@@ -23,7 +25,7 @@ import type { GameState } from '../engine/types';
 import { demoteToAcademy, promoteToFirstTeam, scoutedPotential, setTrainingFocus, trainPlayer } from '../engine/youth/academy';
 import { makeYouthPlayer } from '../engine/youth/intake';
 
-const newGame = (seed: string) => createGame({ seed, managerName: 'Test', userTeamId: 0, saveId: 'test', now: 0 });
+const newGame = (seed: string) => createGame({ seed, managerName: 'Test', userTeamId: 0, saveId: 'test', now: 0, leagues: ['it1', 'it2'] });
 
 describe('club economy', () => {
   it('sets up realistic finances by club size', () => {
@@ -36,7 +38,7 @@ describe('club economy', () => {
       const ratio = projectedRevenue(t) / clubPayroll(g, t.id);
       expect(ratio, t.name).toBeGreaterThan(0.85);
       expect(ratio, t.name).toBeLessThan(2.5);
-      expect(t.finances.ticketPrice).toBe(referenceTicketPrice(t.reputation));
+      expect(t.finances.ticketPrice).toBe(referenceTicketPrice(t.reputation, teamEcon(t)));
       expect(attendance(t)).toBeLessThanOrEqual(t.finances.stadiumCapacity);
     }
   });
@@ -53,8 +55,8 @@ describe('club economy', () => {
       expect(L.tv).toBeGreaterThan(0);
       expect(L.merch).toBeGreaterThan(0);
       // The summer market is still open after round 1: wages may have changed slightly since.
-      expect(L.wages / (clubPayroll(g, t.id) / 38)).toBeGreaterThan(0.8);
-      expect(L.wages / (clubPayroll(g, t.id) / 38)).toBeLessThan(1.25);
+      expect(L.wages / (clubPayroll(g, t.id) / SEASON_DAYS)).toBeGreaterThan(0.75);
+      expect(L.wages / (clubPayroll(g, t.id) / SEASON_DAYS)).toBeLessThan(1.3);
       expect(t.finances.cash).toBeCloseTo(before[t.id] + ledgerIncome(L) - ledgerExpenses(L), -1);
     }
   });

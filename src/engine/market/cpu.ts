@@ -13,7 +13,8 @@ import { squadOf } from '../league/game';
 import { ageOf, playerOvr, roundMoney } from '../ratings';
 import type { Rng } from '../rng';
 import { ROLES, type GameState, type Player, type Role } from '../types';
-import { addOffer, askingPrice, expireOffers } from './negotiation';
+import { LEAGUE_BY_ID } from '../leagues/leagues';
+import { addOffer, askingPrice, buyerMax, expireOffers, loanFee } from './negotiation';
 import { canAfford, canLetGo, joiningSalary, transferPlayer } from './transfers';
 import { isWindowOpen } from './window';
 
@@ -98,26 +99,46 @@ export function cpuMarketDay(state: GameState, rng: Rng): MarketDayReport {
   const pool = Object.values(state.players).filter(
     (p) => !p.retired && p.teamId !== null && p.squad === 'senior' && !p.loan && !moved.has(p.id),
   );
+  // Candidates by role, best first, with their OVR (computed once).
+  const byRole = new Map<Role, { p: Player; ovr: number }[]>();
+  for (const p of pool) {
+    if (ageOf(p, state.meta.season) > 31) continue;
+    const list = byRole.get(p.role) ?? [];
+    list.push({ p, ovr: playerOvr(p) });
+    byRole.set(p.role, list);
+  }
+  for (const list of byRole.values()) list.sort((a, b) => b.ovr - a.ovr);
+  const countryOf = (teamId: number) => LEAGUE_BY_ID[state.teams[teamId].leagueId]?.country;
 
   for (const team of rng.shuffle(state.teams.filter((t) => t.id !== userId))) {
     if (!rng.chance(activity)) continue;
     const squad = squadOf(state, team.id);
     const { role, target } = weakestRole(squad);
-    const candidates = pool
-      .filter((p) => p.role === role && p.teamId !== team.id && playerOvr(p) >= target && ageOf(p, state.meta.season) <= 31)
-      .filter((p) => p.teamId === userId || !protectedIds.has(p.id))
-      .filter((p) => !pending.has(`${team.id}:${p.id}`));
-    if (candidates.length === 0) continue;
-    // Prefer the best players they can afford; listed players attract more interest.
+    // Realistic targets: a bit better than the weakest starter, not superstars.
+    const list = byRole.get(role) ?? [];
+    let lo = 0;
+    while (lo < list.length && list[lo].ovr > target + 7) lo++;
+    let hi = lo;
+    while (hi < list.length && list[hi].ovr >= target) hi++;
+    const window = list
+      .slice(lo, hi)
+      .filter(({ p }) => p.teamId !== team.id && (p.teamId === userId || !protectedIds.has(p.id)) && !pending.has(`${team.id}:${p.id}`))
+      // Players rarely accept a big step down in prestige.
+      .filter(({ p }) => state.teams[p.teamId!].reputation - team.reputation <= 30);
+    if (window.length === 0) continue;
+    const country = countryOf(team.id);
+    const sample = rng
+      .shuffle(window)
+      .slice(0, 30)
+      .map(({ p, ovr }) => ({ p, ovr, w: (countryOf(p.teamId!) === country ? 3 : 1) * (p.teamId === team.id ? 0 : 1) * (p.transferListed ? MARKET.listedInterest : 1) }));
     // The player he replaces goes on the transfer list: his wages count as freed.
     const replaced = squad.filter((p) => p.role === role && !p.loan).sort((a, b) => playerOvr(a) - playerOvr(b))[0];
     const freed = replaced ? replaced.contract.salary : 0;
-    const affordable = candidates
-      .map((p) => ({ p, fee: p.teamId === userId ? roundMoney(p.value * rng.float(MARKET.offerFeeMin, MARKET.offerFeeMax)) : askingPrice(state, p) }))
+    const affordable = sample
+      .map((c) => ({ ...c, fee: c.p.teamId === userId ? roundMoney(c.p.value * rng.float(MARKET.offerFeeMin, MARKET.offerFeeMax)) : roundMoney(askingPrice(state, c.p) * rng.float(0.82, 1)) }))
       .filter((c) => canAfford(state, team.id, c.fee, joiningSalary(state, c.p, team.id), freed, slack).ok && canLetGo(state, c.p).ok);
     if (affordable.length === 0) continue;
-    const top = affordable.sort((a, b) => playerOvr(b.p) - playerOvr(a.p)).slice(0, 4);
-    const pick = rng.weighted(top, (c) => (c.p.transferListed ? MARKET.listedInterest : 1) * (1 + playerOvr(c.p) - target));
+    const pick = rng.weighted(affordable, (c) => c.w * (1 + c.ovr - target));
     if (pick.p.teamId === userId) {
       const fee = pick.p.transferListed ? roundMoney(pick.fee * 0.95) : pick.fee;
       addOffer(state, {
@@ -128,6 +149,8 @@ export function cpuMarketDay(state: GameState, rng: Rng): MarketDayReport {
         fee,
         salary: joiningSalary(state, pick.p, team.id),
         status: 'pending',
+        reserve: Math.max(fee, buyerMax(state, team.id, pick.p, rng)),
+        patience: rng.int(1, 3),
       });
       pending.add(`${team.id}:${pick.p.id}`);
       report.offersToUser++;
@@ -157,7 +180,7 @@ export function cpuMarketDay(state: GameState, rng: Rng): MarketDayReport {
       });
       if (buyers.length > 0) {
         const buyer = rng.pick(buyers);
-        addOffer(state, { kind: 'transfer', playerId: p.id, buyerId: buyer.id, sellerId: userId, fee, salary: joiningSalary(state, p, buyer.id), status: 'pending' });
+        addOffer(state, { kind: 'transfer', playerId: p.id, buyerId: buyer.id, sellerId: userId, fee, salary: joiningSalary(state, p, buyer.id), status: 'pending', reserve: Math.max(fee, buyerMax(state, buyer.id, p, rng)), patience: rng.int(1, 3) });
         pending.add(`${buyer.id}:${p.id}`);
         report.offersToUser++;
       }
@@ -172,14 +195,18 @@ export function cpuMarketDay(state: GameState, rng: Rng): MarketDayReport {
     );
     if (buyers.length === 0) continue;
     const buyer = rng.pick(buyers);
+    const loan = rng.chance(0.2) && ageOf(p, state.meta.season) <= 23;
+    const fee = loan ? loanFee(p) : roundMoney(p.value * rng.float(0.8, 1.05));
     addOffer(state, {
-      kind: rng.chance(0.2) && ageOf(p, state.meta.season) <= 23 ? 'loan' : 'transfer',
+      kind: loan ? 'loan' : 'transfer',
       playerId: p.id,
       buyerId: buyer.id,
       sellerId: userId,
-      fee: roundMoney(p.value * rng.float(0.8, 1.05)),
+      fee,
       salary: joiningSalary(state, p, buyer.id),
       status: 'pending',
+      reserve: loan ? fee : Math.max(fee, buyerMax(state, buyer.id, p, rng)),
+      patience: rng.int(1, 3),
     });
     report.offersToUser++;
   }
