@@ -1,5 +1,4 @@
 import { AlertTriangle, ArrowRight, Handshake, Info, Sprout } from 'lucide-react';
-import { LEAGUE } from '../../engine/config';
 import { clubPayroll, projectedRevenue } from '../../engine/finance/finance';
 import { squadOf, youthOf } from '../../engine/league/game';
 import { nextRound, seasonFixtures } from '../../engine/league/round';
@@ -17,6 +16,7 @@ import { PlayerCell, TeamLink } from '../components/Links';
 import { Card, Stat } from '../components/Page';
 import { StandingsTable } from '../components/StandingsTable';
 import { money, seasonLabel } from '../format';
+import { competitionName, userCompetitionId } from '../leagues';
 import { href } from '../router';
 
 export function Dashboard() {
@@ -24,7 +24,8 @@ export function Dashboard() {
   const user = game.meta.userTeamId;
   const team = game.teams[user];
   const season = game.meta.season;
-  const table = computeStandings(game.teams, game.fixtures, LEAGUE.competitionId, season);
+  const comp = userCompetitionId(game);
+  const table = computeStandings(game.teams, game.fixtures, comp, season);
   const pos = table.findIndex((r) => r.teamId === user);
   const row = table[pos];
   const mine = seasonFixtures(game).filter((f) => f.homeId === user || f.awayId === user);
@@ -33,7 +34,7 @@ export function Dashboard() {
   const around = [pos - 2, pos - 1, pos, pos + 1, pos + 2].map((i) => Math.max(0, Math.min(table.length - 1, i))).filter((v, i, a) => a.indexOf(v) === i);
   const squad = squadOf(game, user);
   const unavailable = squad.filter((p) => p.injury || p.suspension > 0);
-  const leaders = seasonLeaders(game, season, LEAGUE.competitionId).filter((r) => r.teamId === user);
+  const leaders = seasonLeaders(game, season, comp).filter((r) => r.teamId === user);
   const scorers = [...leaders].sort((a, b) => b.totals.goals - a.totals.goals).filter((r) => r.totals.goals > 0).slice(0, 5);
   const inbox = userInbox(game);
   const window = windowStatus(game);
@@ -52,7 +53,7 @@ export function Dashboard() {
         <Crest team={team} size={86} stars={titles} />
         <div>
           <div className="tiny" style={{ letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.8, fontWeight: 700 }}>
-            {LEAGUE.name} · {seasonLabel(season)}
+            {competitionName(comp)} · {seasonLabel(season)}
           </div>
           <h1>{team.name}</h1>
           <div className="hero-sub">
@@ -116,7 +117,7 @@ export function Dashboard() {
           )}
         </Card>
         <Card title="Classifica" action={<a href={href('/classifica')}>Completa</a>} flush>
-          {table.length ? <StandingsTable game={game} table={table} only={around} compact /> : <p className="muted" style={{ padding: 16 }}>Il calendario sarà pronto all'inizio della stagione.</p>}
+          {table.length ? <StandingsTable game={game} table={table} only={around} compact competitionId={comp} /> : <p className="muted" style={{ padding: 16 }}>Il calendario sarà pronto all'inizio della stagione.</p>}
         </Card>
         <Card title="Mercato" action={<a href={href('/trattative')}>Trattative</a>}>
           <div className="stack" style={{ gap: 10 }}>
@@ -236,11 +237,10 @@ export function Dashboard() {
                 <b>{r.points} pt</b>
               </div>
             ))}
-            {game.history.length > 0 && (
-              <span className="muted small">
-                Campione in carica: {game.teams[game.history[game.history.length - 1].awards.championId].name}
-              </span>
-            )}
+            {(() => {
+              const last = [...game.history].reverse().find((h) => h.competitionId === comp);
+              return last ? <span className="muted small">Campione in carica: {game.teams[last.awards.championId].name}</span> : null;
+            })()}
           </div>
         </Card>
       </div>

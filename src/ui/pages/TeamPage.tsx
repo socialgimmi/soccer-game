@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { LEAGUE } from '../../engine/config';
 import { clubPayroll } from '../../engine/finance/finance';
 import { squadOf, youthOf } from '../../engine/league/game';
 import { seasonFixtures } from '../../engine/league/round';
@@ -15,6 +14,8 @@ import { FixtureRow } from '../components/FixtureRow';
 import { Card, Stat, Tabs } from '../components/Page';
 import { RosterTable } from '../components/RosterTable';
 import { money, seasonLabel } from '../format';
+import { competitionName } from '../leagues';
+import { teamCompetition } from '../../engine/league/game';
 
 type Tab = 'rosa' | 'vivaio' | 'partite' | 'storia';
 
@@ -25,17 +26,18 @@ export function TeamPage({ teamId }: { teamId: number }) {
   const team = game.teams.find((t) => t.id === teamId);
   if (!team) return <p>Squadra non trovata.</p>;
   const isUser = team.id === game.meta.userTeamId;
-  const table = computeStandings(game.teams, game.fixtures, LEAGUE.competitionId, game.meta.season);
+  const comp = teamCompetition(team);
+  const table = computeStandings(game.teams, game.fixtures, comp, game.meta.season);
   const pos = table.findIndex((r) => r.teamId === team.id);
   const row = table[pos];
   const squad = squadOf(game, team.id);
-  const fixtures = seasonFixtures(game).filter((f) => f.homeId === team.id || f.awayId === team.id);
+  const fixtures = seasonFixtures(game, comp).filter((f) => f.homeId === team.id || f.awayId === team.id);
   const titles = game.history.filter((h) => h.awards.championId === team.id).length;
   const best = [...squad].sort((a, b) => playerOvr(b) - playerOvr(a)).slice(0, 11);
   const avg = best.length ? Math.round(best.reduce((s, p) => s + playerOvr(p), 0) / best.length) : 0;
   const window = windowStatus(game);
   const history = game.history
-    .map((h) => ({ season: h.season, pos: h.table.findIndex((r) => r.teamId === team.id) + 1, row: h.table.find((r) => r.teamId === team.id) }))
+    .map((h) => ({ season: h.season, comp: h.competitionId, pos: h.table.findIndex((r) => r.teamId === team.id) + 1, row: h.table.find((r) => r.teamId === team.id), up: h.promoted.includes(team.id), down: h.relegated.includes(team.id) }))
     .filter((h) => h.row)
     .reverse();
 
@@ -45,7 +47,7 @@ export function TeamPage({ teamId }: { teamId: number }) {
         <Crest team={team} size={96} stars={titles} />
         <div>
           <div className="tiny" style={{ letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.8, fontWeight: 700 }}>
-            {team.city} · {isUser ? 'La tua squadra' : `Fascia ${team.tier}`}
+            {team.city} · {competitionName(comp)} {isUser ? '· La tua squadra' : ''}
           </div>
           <h1>{team.name}</h1>
           <div className="hero-sub">
@@ -134,6 +136,7 @@ export function TeamPage({ teamId }: { teamId: number }) {
                 <thead>
                   <tr>
                     <th>Stagione</th>
+                    <th>Campionato</th>
                     <th className="num">Pos.</th>
                     <th className="num">Pt</th>
                     <th className="num">GF</th>
@@ -144,6 +147,9 @@ export function TeamPage({ teamId }: { teamId: number }) {
                   {history.map((h) => (
                     <tr key={h.season}>
                       <td>{seasonLabel(h.season)}</td>
+                      <td>
+                        {competitionName(h.comp)} {h.up && <span className="badge green">Promossa</span>} {h.down && <span className="badge injury">Retrocessa</span>}
+                      </td>
                       <td className="num">{h.pos}°</td>
                       <td className="num">{h.row!.points}</td>
                       <td className="num">{h.row!.goalsFor}</td>

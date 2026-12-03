@@ -1,3 +1,4 @@
+import { makeSponsorOffers, startSeasonFinances } from '../finance/finance';
 import { autoTactics } from '../ai/lineup';
 import { competitionIdOf, dayOfRound, GROUP_LABELS, LEAGUES, type LeagueDef } from '../leagues/leagues';
 import { generateWorld } from '../generator/world';
@@ -107,5 +108,9 @@ export function createGame(opts: NewGameOptions): GameState {
     team.tactics = autoTactics(squadOf(state, team.id), team.tactics.formation, true);
   }
   scheduleSeason(state, world.season);
+  // First season: every club already has a sponsor and has sold its season tickets.
+  const frng = Rng.fromSeed(`${opts.seed}:finanze:${world.season}`);
+  for (const t of state.teams) t.finances.sponsorOffers = makeSponsorOffers(state, t, frng);
+  startSeasonFinances(state);
   return state;
 }

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { LEAGUE } from '../../engine/config';
 import { seasonLeaders, type LeaderRow } from '../../engine/league/stats';
 import { playerOvr } from '../../engine/ratings';
 import { useGame } from '../../store/gameStore';
@@ -8,6 +7,7 @@ import { PlayerCell, TeamLink } from '../components/Links';
 import { PageHead } from '../components/Page';
 import { SortableTable, type Column } from '../components/SortableTable';
 import { seasonLabel } from '../format';
+import { competitionName, LeaguePicker, userCompetitionId } from '../leagues';
 
 type Tab = 'marcatori' | 'assist' | 'voti' | 'portieri' | 'disciplina';
 
@@ -16,7 +16,8 @@ export function StatsPage() {
   const [tab, setTab] = useState<Tab>('marcatori');
   const seasons = [...new Set(Object.values(game.players).flatMap((p) => p.stats.map((s) => s.season)))].sort((a, b) => b - a);
   const [season, setSeason] = useState(seasons[0] ?? game.meta.season);
-  const all = seasonLeaders(game, season, LEAGUE.competitionId);
+  const [comp, setComp] = useState(() => userCompetitionId(game));
+  const all = seasonLeaders(game, season, comp);
   const minApps = Math.max(1, Math.floor(Math.max(0, ...all.map((r) => r.totals.appearances)) / 3));
 
   const rows: LeaderRow[] = {
@@ -62,7 +63,9 @@ export function StatsPage() {
 
   return (
     <>
-      <PageHead eyebrow="Campionato" title="Statistiche" />
+      <PageHead eyebrow={competitionName(comp)} title="Statistiche">
+        <LeaguePicker game={game} value={comp} onChange={setComp} />
+      </PageHead>
       <div className="toolbar">
         <div className="tabs">
           {(['marcatori', 'assist', 'voti', 'portieri', 'disciplina'] as Tab[]).map((x) => (

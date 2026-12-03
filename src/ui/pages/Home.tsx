@@ -1,7 +1,9 @@
 import { Download, Monitor, Moon, Play, RefreshCw, Sun, Trash2, Upload } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { autoTactics } from '../../engine/ai/lineup';
-import { LEAGUE } from '../../engine/config';
+import { LEAGUES } from '../../engine/leagues/leagues';
+import { REGION_BY_ID } from '../../engine/generator/regions';
+import { Flag } from '../components/Flag';
 import { generateWorld } from '../../engine/generator/world';
 import { playerOvr } from '../../engine/ratings';
 import { randomSeed } from '../../engine/rng';
@@ -29,6 +31,7 @@ export function Home() {
   const [manager, setManager] = useState('');
   const [seed, setSeed] = useState(() => randomSeed());
   const [teamId, setTeamId] = useState<number | null>(null);
+  const [leagueId, setLeagueId] = useState('it1');
   const [starting, setStarting] = useState(false);
   const [importMsg, setImportMsg] = useState<string | null>(null);
 
@@ -39,7 +42,7 @@ export function Home() {
   // The world depends only on the seed: preview it to choose a team.
   const preview = useMemo(() => {
     const world = generateWorld(seed.trim() || 'vuoto');
-    const rows = world.teams.map((t) => {
+    const rows = world.teams.filter((t) => t.leagueId === leagueId).map((t) => {
       const squad = Object.values(world.players).filter((p) => p.teamId === t.id && p.squad === 'senior');
       const xi = autoTactics(squad, '4-4-2', true)
         .lineup.map((id) => world.players[id!])
@@ -48,11 +51,10 @@ export function Home() {
       const star = [...squad].sort((a, b) => playerOvr(b) - playerOvr(a))[0];
       return { team: t, ovr, star };
     });
-    const ovrs = rows.map((r) => r.ovr);
-    const min = Math.min(...ovrs);
-    const max = Math.max(...ovrs);
-    return { season: world.season, rows: rows.map((r) => ({ ...r, stars: 1 + (4 * (r.ovr - min)) / Math.max(1, max - min) })) };
-  }, [seed]);
+    // Stars compare clubs across all leagues: 5 = the best top-flight clubs.
+    const [lo, hi] = [52, 82];
+    return { season: world.season, rows: rows.map((r) => ({ ...r, stars: Math.max(0.5, Math.min(5, (5 * (r.ovr - lo)) / (hi - lo))) })) };
+  }, [seed, leagueId]);
 
   const start = async () => {
     if (teamId === null) return;
@@ -80,7 +82,7 @@ export function Home() {
       <div className="landing-hero">
         <div style={{ flex: 1, minWidth: 280 }}>
           <span className="chip green" style={{ marginBottom: 14 }}>
-            Manageriale di calcio · {LEAGUE.name}
+            Manageriale di calcio · {LEAGUES.length} campionati in 10 paesi
           </span>
           <h1>
             CALCIO<span>GM</span>
@@ -202,7 +204,30 @@ export function Home() {
               </button>
             </div>
           </div>
-          <p className="muted small">Lo stesso seed genera sempre gli stessi giocatori. Scegli il tuo club:</p>
+          <p className="muted small">Lo stesso seed genera sempre gli stessi giocatori. Scegli il campionato e il tuo club:</p>
+          <div className="league-choice" data-testid="league-choice">
+            {[...new Set(LEAGUES.map((l) => l.country))].map((c) => (
+              <div key={c} className="league-country">
+                <span className="row small muted" style={{ gap: 6 }}>
+                  <Flag regionId={c} size={18} /> {REGION_BY_ID[c]?.name}
+                </span>
+                <div className="row" style={{ gap: 4 }}>
+                  {LEAGUES.filter((l) => l.country === c).map((l) => (
+                    <button
+                      key={l.id}
+                      className={`btn-sm ${leagueId === l.id ? 'btn-primary' : ''}`}
+                      onClick={() => {
+                        setLeagueId(l.id);
+                        setTeamId(null);
+                      }}
+                    >
+                      {l.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
           <div className="club-grid" data-testid="team-choice">
             {preview.rows.map(({ team, stars: st }) => (
               <button key={team.id} className={`club-option ${teamId === team.id ? 'selected' : ''}`} onClick={() => setTeamId(team.id)} aria-pressed={teamId === team.id}>
@@ -213,7 +238,8 @@ export function Home() {
                     {stars(st)}
                   </span>
                   <span className="co-sub">
-                    {TIER_LABEL[team.tier]} · cassa {money(team.finances.cash)}
+                    {TIER_LABEL[team.tier]}
+                    {team.group ? ` · Girone ${team.group}` : ''} · cassa {money(team.finances.cash)}
                   </span>
                 </span>
               </button>

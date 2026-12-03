@@ -3,10 +3,18 @@
 Prototipo di gioco manageriale di calcio nel browser, interamente lato client
 (TypeScript + Vite + React + Zustand, salvataggi in IndexedDB).
 
-**Club, giocatori e diritti.** I 20 club richiamano le città del massimo campionato
-italiano ma usano solo nomi geografici con suffissi generici ("Milano Club",
-"Roma Sporting"...), colori sociali e stemmi generati: nessun nome ufficiale,
-soprannome, stemma o marchio reale. Le nazionalità sono paesi reali; i nomi dei
+**Campionati.** 17 campionati in 10 paesi, 360 club e circa 10.500 giocatori, tutti
+simulati insieme: Italia (Serie A, Serie B, Serie C a tre gironi), Inghilterra (Premier
+Division, Championship, League One), Francia (Division 1 e 2), Germania (Bundesliga,
+2. Bundesliga), Spagna (Primera e Segunda División), Croazia (Prva Liga, quattro giri),
+Grecia (Super League), Paesi Bassi (Eredivisie), Portogallo (Primeira Liga) e Turchia
+(Süper Lig). I nomi dei campionati di Inghilterra e Francia sono generici per non usare
+marchi registrati.
+
+**Club, giocatori e diritti.** I club richiamano le città delle squadre reali ma usano
+solo nomi geografici, quartieri o colori con suffissi generici ("Milano Atletico",
+"Manchester Sky", "Lisboa Luz", "Istanbul Galata"...), colori sociali e stemmi generati:
+nessun nome ufficiale, soprannome, stemma o marchio reale. Le nazionalità sono paesi reali; i nomi dei
 giocatori sono generati (nomi propri comuni + cognomi costruiti da sillabe), quindi
 le persone sono inventate. I volti sono disegnati da un generatore SVG originale
 (`ui/components/Face.tsx`). Questa è una scelta prudente, non un parere legale: prima
@@ -64,7 +72,8 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
 
 ## Come si gioca
 
-1. Nella schermata iniziale scegli nome, seed (facoltativo) e una delle 20 squadre.
+1. Nella schermata iniziale scegli nome, seed (facoltativo), il campionato e il club.
+   Le stelle confrontano la forza su scala assoluta (5 = le big dei campionati maggiori).
 2. **Formazione**: scegli il modulo, clicca un ruolo sul campo e poi un giocatore per
    scambiarli. Il numero sotto il nome è il rendimento nel ruolo (in rosso se fuori ruolo).
    "Formazione automatica" sceglie i migliori; la casella "Aggiorna automaticamente" lo fa
@@ -77,13 +86,22 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    prima squadra o riportare nel vivaio i giocatori sotto i 20 anni. Il livello del centro
    giovanile (potenziabile) migliora crescita, qualità dei nuovi talenti e precisione degli
    osservatori (il potenziale è mostrato come intervallo stimato).
-5. **Finanze e stadio**: incassi dei biglietti (prezzo regolabile, affluenza in base a tifosi,
-   forma e prezzo), merchandising (negozi potenziabili), diritti TV e sponsor; uscite per
-   stipendi, stadio e vivaio, giornata per giornata. Puoi ampliare lo stadio (pronto la
-   stagione dopo). La società fissa un tetto al monte ingaggi in base ai ricavi.
+5. **Finanze e stadio**: biglietti (prezzo regolabile) e **abbonamenti** (prezzo fissato in
+   estate, incassati a inizio stagione), diritti TV, **sponsor** di maglia da scegliere tra tre
+   offerte (fisso più alto, fisso + bonus piazzamento, contratto pluriennale), merchandising;
+   uscite per stipendi, stadio, vivaio, **centro sportivo** (recupero più rapido, meno
+   infortuni) e interessi. Puoi ampliare lo stadio, potenziare negozi, vivaio e centro
+   sportivo, chiedere un **prestito bancario** (rimborso in 3 stagioni con interessi) o
+   estinguerlo. Chi retrocede riceve un **paracadute** sui diritti TV. Tutte le cifre
+   (ricavi, costi, stipendi, valori di mercato, prezzi) dipendono dall'economia del
+   campionato: la Premier vale più della Serie A, la Serie C una frazione.
 6. **Mercato**: finestra estiva (pausa estiva + prime 2 giornate) e invernale (giornate
-   19-21); gli svincolati si possono ingaggiare sempre. Fai offerte (prezzo + stipendio):
-   il club accetta, fa una controfferta o rifiuta; poi il giocatore valuta lo stipendio.
+   a metà stagione); gli svincolati si possono ingaggiare sempre. Puoi comprare da qualsiasi
+   campionato (filtro per paese/campionato). Fai offerte (prezzo, stipendio e durata):
+   club e giocatori hanno un **margine di trattativa** nascosto. Sotto il loro minimo fanno
+   una controproposta che scende a ogni rilancio; offerte troppo basse consumano la loro
+   pazienza e la trattativa si chiude per qualche giorno. Lo stesso vale per le CPU che
+   comprano i tuoi giocatori (puoi chiedere di più) e per i rinnovi.
    Le CPU fanno offerte per i tuoi giocatori (accetta, rifiuta o chiedi di più), ti
    propongono i loro esuberi e trattano tra loro. Puoi mettere giocatori in lista
    trasferimenti, venderli subito, prestarli o prenderne in prestito, e seguire giocatori
@@ -92,15 +110,21 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    dall'ultima partita aperta. "Menu principale" mostra tutti i salvataggi.
 
 8. A fine campionato **Concludi la stagione** assegna i premi (campione, capocannoniere,
-   miglior giocatore per voto medio), salva la stagione nello **Storico** e apre la pausa
+   miglior giocatore per voto medio), gioca **playoff, playout e spareggi** e applica
+   **promozioni e retrocessioni** secondo le regole reali di ciascun paese (es. Serie B:
+   2 promosse dirette + playoff 3°-8°, playout 16°-17°; Bundesliga: spareggio 16° contro
+   3° della seconda; Championship: playoff 3°-6° con finale secca; Serie C: tre vincitrici
+   dei gironi + playoff, rigironamento per zona). L'ultima serie simulata di ogni paese non
+   retrocede. Salva la stagione nell'**Albo d'oro** (per campionato) e apre la pausa
    estiva: i giocatori crescono o calano, i più anziani si ritirano, arrivano i giovani del
    vivaio, le squadre CPU rinnovano, vendono e comprano. Le **Notizie** riassumono tutto.
-9. Nella pausa estiva rinnovi i contratti scaduti (**Contratti**: il giocatore accetta se
-   l'offerta è almeno pari alla sua richiesta e rientra nel monte ingaggi) e usi il **Mercato**
+9. Nella pausa estiva rinnovi i contratti scaduti (**Contratti**: si tratta come sul
+   mercato, entro il monte ingaggi; dopo troppe offerte basse il giocatore rompe) e usi il **Mercato**
    (vedi sopra). Chi non rinnovi lascia la squadra quando premi **Inizia la stagione**.
 10. **Salvataggi**: ogni nuova partita è uno slot; "Salva copia" crea un altro slot dalla
    partita corrente; "Esporta" scarica un file JSON, che si reimporta dal menu principale
-   (sempre come nuovo slot). I salvataggi delle versioni precedenti vengono convertiti.
+   (sempre come nuovo slot). I salvataggi della versione 0.2 e precedenti non sono
+   compatibili con il mondo a 17 campionati e vengono rifiutati con un messaggio.
 
 Lo stato della partita vive nello store Zustand: il motore lo modifica sul posto e lo store
 incrementa un contatore di revisione per far ridisegnare i componenti (più economico che
@@ -204,3 +228,11 @@ Dopo una modifica lancia `npm test`: la riga `[match stats]` nel log mostra i va
 - [x] Versione 0.2: club ispirati alle città italiane, nazioni reali, economia con stadio e
       merchandising, vivaio visibile e allenabile, mercato con finestre, trattative,
       prestiti e CPU attive, restyling grafico con volti e stemmi generati
+- [x] Versione 0.3: 17 campionati in 10 paesi con promozioni, retrocessioni, playoff e
+      playout reali; calendario comune (simulazione completa per il tuo campionato,
+      rapida per gli altri); economia per campionato; mercato tra paesi; margini di
+      trattativa per club e giocatori; abbonamenti, sponsor, prestiti bancari, centro
+      sportivo e paracadute
+
+Semplificazioni note: i playoff greci sono ridotti alla stagione regolare; la Serie C
+non ha la fase nazionale completa dei playoff (un tabellone unico a eliminazione).

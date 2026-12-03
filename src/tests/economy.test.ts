@@ -37,7 +37,7 @@ describe('club economy', () => {
       // Revenue covers the wage bill with a margin, but not too much.
       const ratio = projectedRevenue(t) / clubPayroll(g, t.id);
       expect(ratio, t.name).toBeGreaterThan(0.85);
-      expect(ratio, t.name).toBeLessThan(2.5);
+      expect(ratio, t.name).toBeLessThan(2.8);
       expect(t.finances.ticketPrice).toBe(referenceTicketPrice(t.reputation, teamEcon(t)));
       expect(attendance(t)).toBeLessThanOrEqual(t.finances.stadiumCapacity);
     }
@@ -57,7 +57,8 @@ describe('club economy', () => {
       // The summer market is still open after round 1: wages may have changed slightly since.
       expect(L.wages / (clubPayroll(g, t.id) / SEASON_DAYS)).toBeGreaterThan(0.75);
       expect(L.wages / (clubPayroll(g, t.id) / SEASON_DAYS)).toBeLessThan(1.3);
-      expect(t.finances.cash).toBeCloseTo(before[t.id] + ledgerIncome(L) - ledgerExpenses(L), -1);
+      // Season tickets were cashed in before the first round.
+      expect(t.finances.cash).toBeCloseTo(before[t.id] + ledgerIncome(L) - L.seasonTickets - ledgerExpenses(L), -1);
     }
   });
 

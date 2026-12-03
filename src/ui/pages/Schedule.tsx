@@ -4,19 +4,28 @@ import { nextRound, seasonFixtures, totalRounds } from '../../engine/league/roun
 import { useGame } from '../../store/gameStore';
 import { FixtureRow } from '../components/FixtureRow';
 import { PageHead } from '../components/Page';
+import { competitionName, LeaguePicker, userCompetitionId } from '../leagues';
 
 export function Schedule() {
   const game = useGame();
-  const rounds = totalRounds(game);
-  const [round, setRound] = useState(() => nextRound(game) ?? Math.max(1, rounds));
+  const [comp, setComp] = useState(() => userCompetitionId(game));
+  const rounds = totalRounds(game, comp);
+  const [round, setRound] = useState(() => nextRound(game, comp) ?? Math.max(1, rounds));
   const [mineOnly, setMineOnly] = useState(false);
   const user = game.meta.userTeamId;
-  const fixtures = seasonFixtures(game).filter((f) => (mineOnly ? f.homeId === user || f.awayId === user : f.round === round));
+  const fixtures = mineOnly
+    ? seasonFixtures(game).filter((f) => f.homeId === user || f.awayId === user)
+    : seasonFixtures(game, comp).filter((f) => f.round === round);
+  const changeComp = (c: string) => {
+    setComp(c);
+    setRound(nextRound(game, c) ?? Math.max(1, totalRounds(game, c)));
+  };
 
   return (
     <>
-      <PageHead eyebrow="Campionato" title="Calendario">
+      <PageHead eyebrow={competitionName(comp)} title="Calendario">
         <div className="toolbar" style={{ margin: 0 }}>
+          {!mineOnly && <LeaguePicker game={game} value={comp} onChange={changeComp} />}
           <label className="row small">
             <input type="checkbox" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} /> Solo la mia squadra
           </label>

@@ -26,8 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { LEAGUE } from '../../engine/config';
-import { nextRound, seasonFixtures, totalRounds } from '../../engine/league/round';
+import { nextRound, seasonFixtures, totalRounds, userCompetition } from '../../engine/league/round';
 import { expiringPlayers } from '../../engine/market/contracts';
 import { userInbox } from '../../engine/market/negotiation';
 import { windowStatus } from '../../engine/market/window';
@@ -38,6 +37,9 @@ import { money, seasonLabel } from '../format';
 import { href, navigate, useRoute } from '../router';
 import { useTheme } from '../theme';
 import { Crest } from './Crest';
+import { Flag } from './Flag';
+import { LEAGUE_BY_ID } from '../../engine/leagues/leagues';
+import { competitionName } from '../leagues';
 
 interface NavItem {
   path: string;
@@ -103,7 +105,7 @@ export function Layout({ children }: { children: ReactNode }) {
     const played = await playNextRound();
     if (played === null) return;
     const f = seasonFixtures(game).find(
-      (x) => x.round === played && (x.homeId === team.id || x.awayId === team.id) && x.competitionId === LEAGUE.competitionId,
+      (x) => x.round === played && (x.homeId === team.id || x.awayId === team.id) && x.competitionId === userCompetition(game),
     );
     if (f) navigate(`/partita/${f.id}/live`);
   };
@@ -196,8 +198,9 @@ export function Layout({ children }: { children: ReactNode }) {
           <button className="menu-toggle icon-btn btn-ghost" onClick={(e) => { e.stopPropagation(); setMenuOpen(!menuOpen); }} aria-label="Menu">
             <Menu size={20} />
           </button>
-          <span className="chip">
-            {phase === 'offseason' ? 'Pausa estiva' : round === null ? 'Campionato concluso' : `Giornata ${round}/${rounds}`}
+          <span className="chip" title={competitionName(userCompetition(game))}>
+            <Flag regionId={LEAGUE_BY_ID[team.leagueId]?.country ?? 'it'} size={16} /> {LEAGUE_BY_ID[team.leagueId]?.name}
+            {team.group ? ` ${team.group}` : ''} · {phase === 'offseason' ? 'Pausa estiva' : round === null ? 'Campionato concluso' : `Giornata ${round}/${rounds}`}
           </span>
           <span className={`chip ${window.open ? 'green' : 'dim'}`} title={window.info}>
             {window.open ? `Mercato ${window.name === 'estiva' ? 'estivo' : 'invernale'} aperto` : 'Mercato chiuso'}

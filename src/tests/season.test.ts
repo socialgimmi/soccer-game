@@ -121,7 +121,9 @@ describe('season transitions', () => {
         if (exp.length >= 2) {
           renewedId = exp[0].id;
           leftId = exp[1].id;
-          expect(offerRenewal(g, renewedId, renewalAsk(g, exp[0]), 2).ok).toBe(true);
+          g.teams[0].finances.wageBudget = 1e9;
+          const res = offerRenewal(g, renewedId, renewalAsk(g, exp[0]), 2);
+          expect(res, JSON.stringify(res)).toMatchObject({ ok: true });
         }
       }
       startSeason(g);

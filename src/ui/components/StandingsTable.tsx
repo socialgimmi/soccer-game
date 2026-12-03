@@ -1,3 +1,4 @@
+import { leagueOfCompetition, zonesOf, type Zone } from '../../engine/leagues/leagues';
 import type { GameState, StandingRow } from '../../engine/types';
 import { FormChips } from './Badges';
 import { TeamLink } from './Links';
@@ -8,11 +9,21 @@ interface Props {
   /** Show only these positions (0-based indices). */
   only?: number[];
   compact?: boolean;
+  /** Competition, to colour promotion/relegation zones. */
+  competitionId?: string;
 }
 
-export function StandingsTable({ game, table, only, compact }: Props) {
+const ZONE_LABEL: Record<Exclude<Zone, null>, string> = {
+  promotion: 'Promozione diretta',
+  playoff: 'Playoff / spareggio',
+  playout: 'Playout / spareggio salvezza',
+  relegation: 'Retrocessione',
+};
+
+export function StandingsTable({ game, table, only, compact, competitionId }: Props) {
   const userId = game.meta.userTeamId;
   const n = table.length;
+  const zoneOf = competitionId ? zonesOf(leagueOfCompetition(competitionId)) : null;
   const rows = table.map((r, i) => ({ r, pos: i + 1 })).filter((_, i) => !only || only.includes(i));
   return (
     <div className="table-wrap">
@@ -40,7 +51,14 @@ export function StandingsTable({ game, table, only, compact }: Props) {
           {rows.map(({ r, pos }) => (
             <tr key={r.teamId} className={r.teamId === userId ? 'user-row' : undefined}>
               <td className="num">
-                <span className={`pos ${pos <= 4 ? 'top' : pos > n - 3 ? 'bottom' : ''}`}>{pos}</span>
+                {(() => {
+                  const z = zoneOf?.(pos, n) ?? null;
+                  return (
+                    <span className={`pos ${z ? `zone-${z}` : !zoneOf && pos <= 4 ? 'top' : ''}`} title={z ? ZONE_LABEL[z] : undefined}>
+                      {pos}
+                    </span>
+                  );
+                })()}
               </td>
               <td>
                 <TeamLink team={game.teams[r.teamId]} size={compact ? 18 : 22} />
