@@ -19,21 +19,21 @@ import { generatePlayer, randomAge } from '../generator/player';
 import { leagueContext } from '../generator/world';
 import { playerEcon, teamEcon, valueFactor, wageFactor } from '../leagues/economy';
 import { LEAGUE_BY_ID, leagueOfCompetition } from '../leagues/leagues';
-import { activeLeagues, scheduleSeason, squadOf, teamCompetition, youthOf } from '../league/game';
-import { addPlayer, invalidateRoster } from '../league/roster';
+import { activeLeagues, scheduleSeason, squadOf, teamCompetition } from '../league/game';
+import { invalidateRoster } from '../league/roster';
 import { computeStandings } from '../league/standings';
 import { seasonLeaders, topScorers } from '../league/stats';
 import { cpuListPlayers, cpuMarketDay, type MarketDayReport } from '../market/cpu';
-import { canAfford, dropFromTactics, endLoan, joiningSalary, transferPlayer } from '../market/transfers';
+import { addPlayerForRole, MIN_PER_ROLE, neediestRole } from '../market/squad';
+import { dropFromTactics, endLoan, transferPlayer } from '../market/transfers';
 import { developPlayer, retirementChance } from '../progression/develop';
 import { ageOf, playerOvr, salaryDemand, updateValue } from '../ratings';
 import { Rng } from '../rng';
-import { ROLES, type GameState, type Player, type Role, type SeasonAwards, type SeasonSummary } from '../types';
-import { academyIntake, extendAcademyContracts, graduateUserAcademy, manageCpuAcademies, promoteToFirstTeam } from '../youth/academy';
+import { ROLES, type GameState, type Player, type SeasonAwards, type SeasonSummary } from '../types';
+import { academyIntake, extendAcademyContracts, graduateUserAcademy, manageCpuAcademies } from '../youth/academy';
 import { applyMovements, resolveMovements, type Tables } from './promotion';
 
 /** Minimum players per role every squad keeps. */
-const MIN_PER_ROLE: Record<Role, number> = { POR: TRANSFERS.minGoalkeepers, DIF: 6, CEN: 6, ATT: 3 };
 
 const fullName = (p: Player) => `${p.firstName} ${p.lastName}`;
 
@@ -67,21 +67,6 @@ export function newsFor(state: GameState, kind: GameState['news'][number]['kind'
 // Squad maintenance
 // ---------------------------------------------------------------------------
 
-/** Role most lacking in a squad compared with the generation template. */
-function neediestRole(squad: Player[]): Role {
-  let best: Role = 'CEN';
-  let gap = -Infinity;
-  for (const r of ROLES) {
-    const have = squad.filter((p) => p.role === r).length;
-    const g = (GENERATION.rosterTemplate[r] - have) / GENERATION.rosterTemplate[r];
-    if (g > gap) {
-      gap = g;
-      best = r;
-    }
-  }
-  return best;
-}
-
 function retirePlayer(state: GameState, p: Player): void {
   const from = p.teamId;
   invalidateRoster(state);
@@ -93,38 +78,6 @@ function retirePlayer(state: GameState, p: Player): void {
   if (from !== null) dropFromTactics(state, from, p.id);
 }
 
-/** Completes a squad: academy players first, then the best affordable free agent. */
-function addPlayerForRole(state: GameState, teamId: number, role: Role, rng: Rng): Player {
-  const youth = youthOf(state, teamId)
-    .filter((p) => p.role === role)
-    .sort((a, b) => playerOvr(b) - playerOvr(a))[0];
-  if (youth && ageOf(youth, state.meta.season) >= 17 && promoteToFirstTeam(state, youth.id).ok) return youth;
-  // Not the players the club has just let go.
-  const leftNow = new Set(
-    state.transfers.filter((t) => t.season === state.meta.season && t.fromTeamId === teamId && t.toTeamId === null).map((t) => t.playerId),
-  );
-  const pool = activePlayers(state)
-    .filter((p) => p.teamId === null && p.role === role && ageOf(p, state.meta.season) <= 34 && !leftNow.has(p.id))
-    .sort((a, b) => playerOvr(b) - playerOvr(a));
-  const affordable = pool.find((p) => canAfford(state, teamId, 0, joiningSalary(state, p, teamId), 0, 5).ok) ?? pool[pool.length - 1];
-  if (affordable) {
-    transferPlayer(state, affordable, teamId, 0, joiningSalary(state, affordable, teamId));
-    return affordable;
-  }
-  // Nobody available: a new young professional from the club's country.
-  const league = LEAGUE_BY_ID[state.teams[teamId].leagueId];
-  const p = generatePlayer(rng, {
-    id: state.nextPlayerId++,
-    role,
-    age: rng.int(18, 21),
-    targetOvr: (league?.strength[0] ?? 60) - 6,
-    season: state.meta.season,
-    teamId,
-    ...(league ? leagueContext(league) : {}),
-  });
-  addPlayer(state, p);
-  return p;
-}
 
 /** Keeps a CPU squad within roster limits and role minimums. */
 export function fixCpuSquad(state: GameState, teamId: number, rng: Rng): void {

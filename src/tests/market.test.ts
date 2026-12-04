@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MARKET } from '../engine/config';
+import { GENERATION, MARKET, TRANSFERS } from '../engine/config';
 import { createGame, squadOf } from '../engine/league/game';
 import { nextDay, playDay, playToEnd } from '../engine/league/round';
 import { cpuMarketDay } from '../engine/market/cpu';
@@ -238,7 +238,7 @@ describe('user tools', () => {
     const before = g.meta.marketDay;
     advanceMarketDay(g);
     expect(g.meta.marketDay).toBe(before + 1);
-    for (const t of g.teams.filter((t) => t.id !== 0)) expect(squadOf(g, t.id).length).toBeLessThanOrEqual(25);
+    for (const t of g.teams.filter((t) => t.id !== 0)) expect(squadOf(g, t.id).length).toBeLessThanOrEqual(GENERATION.maxRoster);
   }, 30_000);
 });
 
@@ -280,4 +280,42 @@ describe('player negotiations', () => {
     expect(negotiateFreeAgent(g, p.id, freeAgentAsk(g, p) * 3, 2)).toMatchObject({ result: 'rejected' });
     expect(p.teamId).toBeNull();
   });
+});
+
+describe('squad depth', () => {
+  it('CPU clubs can almost always sell: they replace whoever leaves', () => {
+    const g = newGame('profondita');
+    g.teams[0].finances.cash = 1e10;
+    g.teams[0].finances.wageBudget = 1e10;
+    // Buy two players from each of the first 12 CPU clubs, back to back.
+    let blocked = 0;
+    let bought = 0;
+    for (let t = 1; t <= 12; t++) {
+      for (let k = 0; k < 2; k++) {
+        const p = squadOf(g, t)
+          .filter((x) => x.role !== 'POR' && !x.loan)
+          .sort((a, b) => playerOvr(a) - playerOvr(b))[5];
+        const res = makeBid(g, p.id, askingPrice(g, p) * 2, joiningSalary(g, p, 0) * 3);
+        if (res.result === 'done') {
+          bought++;
+          releasePlayer(g, p.id); // keep the user's squad below its maximum
+        } else if (res.result === 'rejected' && res.reason.includes('rosa scenderebbe')) blocked++;
+      }
+      // The seller has refilled its squad and keeps two goalkeepers.
+      expect(squadOf(g, t).length).toBeGreaterThanOrEqual(TRANSFERS.cpuRefillTo);
+      expect(squadOf(g, t).filter((x) => x.role === 'POR').length).toBeGreaterThanOrEqual(2);
+    }
+    expect(blocked).toBe(0);
+    expect(bought).toBeGreaterThan(20);
+  });
+
+  it('squads stay deep through a whole season of market activity', () => {
+    const g = newGame('profondita-stagione');
+    playToEnd(g);
+    finishSeason(g);
+    for (let i = 0; i < 4; i++) advanceMarketDay(g);
+    const sizes = g.teams.filter((t) => t.id !== 0).map((t) => squadOf(g, t.id).length);
+    const short = sizes.filter((n) => n <= TRANSFERS.cpuSaleFloor).length;
+    expect(short / sizes.length).toBeLessThan(0.03);
+  }, 120_000);
 });

@@ -108,7 +108,11 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    campionato: la Premier vale più della Serie A, la Serie C una frazione.
 6. **Mercato**: finestra estiva (pausa estiva + prime 2 giornate) e invernale (giornate
    a metà stagione); gli svincolati si possono ingaggiare sempre. Puoi comprare da qualsiasi
-   campionato (filtro per paese/campionato). Fai offerte (prezzo, stipendio e durata):
+   campionato (filtro per paese/campionato). Le rose dei club CPU hanno 24-28 giocatori,
+   come nella realtà: quando un club cede o presta un giocatore lo sostituisce subito
+   (prima dal vivaio, poi tra gli svincolati), quindi può sempre far fronte a una
+   cessione; rifiuta solo nel raro caso in cui la rosa scenda a 20 giocatori. Il tuo club
+   ha sempre almeno il 10% di margine sul monte ingaggi a inizio stagione. Fai offerte (prezzo, stipendio e durata):
    club e giocatori hanno un **margine di trattativa** nascosto. Sotto il loro minimo fanno
    una controproposta che scende a ogni rilancio; offerte troppo basse consumano la loro
    pazienza e la trattativa si chiude per qualche giorno. Lo stesso vale per le CPU che
@@ -257,6 +261,8 @@ Dopo una modifica lancia `npm test`: la riga `[match stats]` nel log mostra i va
 - [x] Versione 0.4: 26 moduli, 18 attributi per giocatore (con conversione dei
       salvataggi), trattative individuali con concessioni graduali per rinnovi,
       stipendi e svincolati, sincronizzazione tra più schede
+- [x] Versione 0.4.1: rose CPU più profonde con sostituzione immediata dei ceduti
+      (le cessioni non si bloccano più per la rosa corta)
 
 Semplificazioni note: i playoff greci sono ridotti alla stagione regolare; la Serie C
 non ha la fase nazionale completa dei playoff (un tabellone unico a eliminazione).

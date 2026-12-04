@@ -72,11 +72,11 @@ describe('generateWorld', () => {
     expect(avgSalary('it1')).toBeGreaterThan(avgSalary('pt1'));
   });
 
-  it('gives every team a valid 22-25 player squad', () => {
+  it('gives every team a valid 24-28 player squad', () => {
     for (const t of world.teams) {
       const squad = squadOf(t.id);
-      expect(squad.length).toBeGreaterThanOrEqual(22);
-      expect(squad.length).toBeLessThanOrEqual(25);
+      expect(squad.length).toBeGreaterThanOrEqual(GENERATION.minRoster);
+      expect(squad.length).toBeLessThanOrEqual(GENERATION.maxRoster);
       const byRole = Object.fromEntries(ROLES.map((r) => [r, squad.filter((p) => p.role === r).length]));
       expect(byRole.POR).toBe(3);
       expect(byRole.DIF).toBeGreaterThanOrEqual(5);

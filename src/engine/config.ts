@@ -22,12 +22,12 @@ export const GENERATION = {
   /**
    * Squad template: how many players per role. Each count can randomly vary by
    * the matching amount in `rosterVariation` (never for goalkeepers), keeping
-   * squads within 22-25 players.
+   * squads within 24-28 players, like real clubs (deep enough to sell).
    */
-  rosterTemplate: { POR: 3, DIF: 8, CEN: 8, ATT: 5 } as Record<Role, number>,
+  rosterTemplate: { POR: 3, DIF: 9, CEN: 9, ATT: 5 } as Record<Role, number>,
   rosterVariation: { POR: 0, DIF: 1, CEN: 1, ATT: 1 } as Record<Role, number>,
-  minRoster: 22,
-  maxRoster: 25,
+  minRoster: 24,
+  maxRoster: 28,
   /**
    * Typical number of starters per role (used only to decide which generated
    * players are "first team" and which are depth).
@@ -485,8 +485,14 @@ export const TRANSFERS = {
   /** New contracts after a transfer last this many seasons. */
   contractYears: 3,
   /** Roster limits for the user's team (CPU teams use GENERATION min/max). */
-  userMaxRoster: 30,
+  userMaxRoster: 32,
   userMinRoster: 18,
+  /**
+   * CPU clubs refuse to sell only below this squad size (a rare case): after
+   * any sale or loan they sign a replacement, refilling up to cpuRefillTo.
+   */
+  cpuSaleFloor: 20,
+  cpuRefillTo: 23,
   /** Minimum goalkeepers every squad keeps. */
   minGoalkeepers: 2,
   /** CPU teams only buy a player at least this much better than their weakest starter in the role. */
@@ -619,6 +625,8 @@ export const FINANCE = {
   championFanBonus: 0.05,
   /** The board allows yearly wages up to this share of the expected revenue. */
   wageBudgetShare: 0.95,
+  /** The user's wage cap is at least this much above the current wage bill at the start of a season. */
+  userWageHeadroom: 0.1,
   /** Rich clubs may also spend this share of their cash on wages each season. */
   cashToWages: 0.15,
   /** CPU clubs over the wage budget by more than this factor release players. */

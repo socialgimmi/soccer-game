@@ -17,7 +17,7 @@ export function maxRoster(state: GameState, teamId: number): number {
   return teamId === state.meta.userTeamId ? TRANSFERS.userMaxRoster : GENERATION.maxRoster;
 }
 export function minRoster(state: GameState, teamId: number): number {
-  return teamId === state.meta.userTeamId ? TRANSFERS.userMinRoster : GENERATION.minRoster;
+  return teamId === state.meta.userTeamId ? TRANSFERS.userMinRoster : TRANSFERS.cpuSaleFloor;
 }
 
 /** Club that owns a player (the lender for players on loan), or null for free agents. */
@@ -148,8 +148,12 @@ export function canLetGo(state: GameState, p: Player): Check {
   if (p.teamId === null) return { ok: true };
   if (p.squad === 'youth') return { ok: true };
   const squad = squadOf(state, p.teamId);
-  if (squad.length <= minRoster(state, p.teamId)) return { ok: false, reason: `La rosa scenderebbe sotto i ${minRoster(state, p.teamId)} giocatori.` };
-  if (p.role === 'POR' && squad.filter((x) => x.role === 'POR').length <= TRANSFERS.minGoalkeepers) {
+  const user = p.teamId === state.meta.userTeamId;
+  // CPU clubs replace whoever leaves (see replenishSquad): they only stop
+  // selling when the squad is already unusually short.
+  const floor = user ? minRoster(state, p.teamId) : TRANSFERS.cpuSaleFloor;
+  if (squad.length <= floor) return { ok: false, reason: `La rosa scenderebbe sotto i ${floor} giocatori.` };
+  if (user && p.role === 'POR' && squad.filter((x) => x.role === 'POR').length <= TRANSFERS.minGoalkeepers) {
     return { ok: false, reason: `Servono almeno ${TRANSFERS.minGoalkeepers} portieri.` };
   }
   return { ok: true };

@@ -437,8 +437,10 @@ export function openSeasonFinances(state: GameState, rng: Rng): void {
 
 export function updateWageBudget(state: GameState, t: Team): void {
   const board = roundMoney(boardWageBudget(t) + Math.max(0, t.finances.cash) * FINANCE.cashToWages);
-  // The user's club is never forced below its current wage bill (it is warned instead).
-  t.finances.wageBudget = t.id === state.meta.userTeamId ? Math.max(board, roundMoney(clubPayroll(state, t.id))) : board;
+  // The user's club is never forced below its current wage bill (it is warned
+  // instead) and always has a little room to negotiate signings.
+  t.finances.wageBudget =
+    t.id === state.meta.userTeamId ? Math.max(board, roundMoney(clubPayroll(state, t.id) * (1 + FINANCE.userWageHeadroom))) : board;
 }
 
 /** Start of the season: season tickets are sold, a sponsor is assigned if none was chosen. */

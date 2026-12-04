@@ -16,6 +16,7 @@ import { ROLES, type GameState, type Player, type Role } from '../types';
 import { LEAGUE_BY_ID } from '../leagues/leagues';
 import { addOffer, askingPrice, buyerMax, expireOffers, loanFee } from './negotiation';
 import { canAfford, canLetGo, joiningSalary, transferPlayer } from './transfers';
+import { replenishSquad } from './squad';
 import { isWindowOpen } from './window';
 
 function teamLevel(squad: Player[]): number {
@@ -155,7 +156,9 @@ export function cpuMarketDay(state: GameState, rng: Rng): MarketDayReport {
       pending.add(`${team.id}:${pick.p.id}`);
       report.offersToUser++;
     } else {
+      const seller = pick.p.teamId;
       transferPlayer(state, pick.p, team.id, pick.fee, joiningSalary(state, pick.p, team.id));
+      replenishSquad(state, seller);
       moved.add(pick.p.id);
       if (replaced) replaced.transferListed = true;
       report.cpuDeals++;

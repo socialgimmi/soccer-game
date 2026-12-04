@@ -10,6 +10,7 @@ import { playerOvr, roundMoney } from '../ratings';
 import { Rng } from '../rng';
 import type { GameState, Player, TransferOffer } from '../types';
 import { canAfford, canLetGo, joiningSalary, loanPlayer, ownerOf, rankInSquad, transferPlayer } from './transfers';
+import { replenishSquad } from './squad';
 import { isWindowOpen } from './window';
 
 // ---------------------------------------------------------------------------
@@ -269,7 +270,9 @@ function closeUserPurchase(state: GameState, offer: TransferOffer): BidOutcome {
     offer.note = afford.reason;
     return { result: 'rejected', offer, reason: afford.reason };
   }
+  const seller = p.teamId;
   transferPlayer(state, p, offer.buyerId, offer.fee, offer.salary);
+  replenishSquad(state, seller);
   if (offer.years) p.contract.expiresSeason = (state.meta.phase === 'offseason' ? state.meta.season : state.meta.season + 1) + offer.years - 1;
   offer.status = 'accepted';
   offer.note = undefined;
@@ -539,6 +542,7 @@ export function requestLoan(state: GameState, playerId: number): { ok: boolean; 
   if (!afford.ok) return { ok: false, message: afford.reason };
   const owner = p.teamId;
   loanPlayer(state, p, userId, fee);
+  replenishSquad(state, owner);
   addOffer(state, { kind: 'loan', playerId, buyerId: userId, sellerId: owner, fee, salary: p.contract.salary, status: 'accepted' });
   return { ok: true, message: `${p.firstName} ${p.lastName} arriva in prestito fino a fine stagione.` };
 }
