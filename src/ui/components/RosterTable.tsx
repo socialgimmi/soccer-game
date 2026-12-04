@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { playerSeasonTotals } from '../../engine/league/stats';
 import { ageOf, playerOvr } from '../../engine/ratings';
-import { ROLES, type AttributeKey, type GameState, type Player, type Role } from '../../engine/types';
+import { ATTRIBUTE_KEYS, ROLES, type AttributeKey, type GameState, type Player, type Role } from '../../engine/types';
 import { scoutedPotential } from '../../engine/youth/academy';
 import { ATTRIBUTE_LABEL, ATTRIBUTE_SHORT, money, ratingClass, seasonLabel, textRatingClass } from '../format';
 import { FitnessBar, Ovr, RoleBadge, StatusBadges } from './Badges';
@@ -9,7 +9,8 @@ import { PlayerCell } from './Links';
 import { SortableTable, type Column } from './SortableTable';
 
 const ROLE_ORDER: Record<Role, number> = { POR: 0, DIF: 1, CEN: 2, ATT: 3 };
-const ATTRS: AttributeKey[] = ['pace', 'shooting', 'passing', 'dribbling', 'defending', 'physical', 'diving', 'reflexes'];
+const OUTFIELD_ATTRS = ATTRIBUTE_KEYS.filter((k) => k !== 'diving' && k !== 'handling' && k !== 'reflexes');
+const GK_ATTRS: AttributeKey[] = ['diving', 'handling', 'reflexes', 'positioning', 'passing', 'composure', 'strength'];
 
 export function PotentialCell({ game, p }: { game: GameState; p: Player }) {
   const pot = scoutedPotential(game, p);
@@ -48,7 +49,7 @@ export function RosterTable({ game, players, actions, testId = 'roster' }: Props
       { key: 'status', label: 'Stato', render: (p) => <span className="row">{<StatusBadges p={p} season={season} />}</span> },
     ];
   } else if (view === 'attributi') {
-    middle = ATTRS.map((k) => ({
+    middle = (role === 'POR' ? GK_ATTRS : OUTFIELD_ATTRS).map((k) => ({
       key: k,
       label: ATTRIBUTE_SHORT[k],
       title: ATTRIBUTE_LABEL[k],

@@ -2,7 +2,7 @@ import { AlertTriangle, Wand2 } from 'lucide-react';
 import { useState } from 'react';
 import { autoTactics, isAvailable, roleRating, slotRating } from '../../engine/ai/lineup';
 import { LINEUP, ROLE_FIT } from '../../engine/config';
-import { FORMATIONS, FORMATION_IDS } from '../../engine/formations';
+import { FORMATIONS, formationGroups } from '../../engine/formations';
 import { squadOf } from '../../engine/league/game';
 import { playerOvr } from '../../engine/ratings';
 import type { FormationId, Player, Tactics } from '../../engine/types';
@@ -124,10 +124,14 @@ export function TacticsPage() {
       <PageHead eyebrow={team.name} title="Formazione">
         <div className="toolbar" style={{ margin: 0 }}>
           <select value={tactics.formation} onChange={(e) => changeFormation(e.target.value as FormationId)} data-testid="formation" aria-label="Modulo">
-            {FORMATION_IDS.map((f) => (
-              <option key={f} value={f}>
-                Modulo {f}
-              </option>
+            {formationGroups().map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.ids.map((f) => (
+                  <option key={f} value={f}>
+                    Modulo {f}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
           <button className="btn-primary" onClick={autoPick}>

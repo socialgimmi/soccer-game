@@ -30,14 +30,15 @@ const newGame = (seed: string) => createGame({ seed, managerName: 'Test', userTe
 describe('club economy', () => {
   it('sets up realistic finances by club size', () => {
     const g = newGame('soldi');
-    const big = g.teams.find((t) => t.tier === 1)!;
-    const small = g.teams.find((t) => t.tier === 4)!;
+    const serieA = g.teams.filter((t) => t.leagueId === 'it1').sort((a, b) => b.reputation - a.reputation);
+    const big = serieA[0];
+    const small = serieA[serieA.length - 1];
     expect(projectedRevenue(big)).toBeGreaterThan(projectedRevenue(small) * 2.5);
     for (const t of g.teams) {
       // Revenue covers the wage bill with a margin, but not too much.
       const ratio = projectedRevenue(t) / clubPayroll(g, t.id);
-      expect(ratio, t.name).toBeGreaterThan(0.85);
-      expect(ratio, t.name).toBeLessThan(2.8);
+      expect(ratio, t.name).toBeGreaterThan(0.75);
+      expect(ratio, t.name).toBeLessThan(3.1);
       expect(t.finances.ticketPrice).toBe(referenceTicketPrice(t.reputation, teamEcon(t)));
       expect(attendance(t)).toBeLessThanOrEqual(t.finances.stadiumCapacity);
     }

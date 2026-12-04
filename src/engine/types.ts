@@ -19,24 +19,60 @@ export type Role = 'POR' | 'DIF' | 'CEN' | 'ATT';
 export const ROLES: readonly Role[] = ['POR', 'DIF', 'CEN', 'ATT'];
 
 export type AttributeKey =
-  | 'pace' // ritmo
-  | 'shooting' // tiro
+  // Fisici
+  | 'pace' // velocità
+  | 'stamina' // resistenza
+  | 'strength' // forza
+  // Attacco
+  | 'finishing' // finalizzazione
+  | 'longShots' // tiro da fuori
+  | 'heading' // colpo di testa
+  // Tecnica e costruzione
   | 'passing' // passaggio
+  | 'vision' // visione di gioco
+  | 'crossing' // cross
   | 'dribbling' // dribbling
-  | 'defending' // difesa
-  | 'physical' // fisico
-  | 'diving' // parate (portieri)
-  | 'reflexes'; // riflessi (portieri)
+  | 'ballControl' // controllo di palla
+  // Difesa
+  | 'tackling' // contrasto
+  | 'marking' // marcatura
+  | 'positioning' // posizione (anche del portiere)
+  // Mentale
+  | 'composure' // freddezza
+  // Portiere
+  | 'diving' // tuffo
+  | 'handling' // presa
+  | 'reflexes'; // riflessi
 
 export const ATTRIBUTE_KEYS: readonly AttributeKey[] = [
   'pace',
-  'shooting',
+  'stamina',
+  'strength',
+  'finishing',
+  'longShots',
+  'heading',
   'passing',
+  'vision',
+  'crossing',
   'dribbling',
-  'defending',
-  'physical',
+  'ballControl',
+  'tackling',
+  'marking',
+  'positioning',
+  'composure',
   'diving',
+  'handling',
   'reflexes',
+];
+
+/** Attribute groups, for display. */
+export const ATTRIBUTE_GROUPS: readonly { id: string; keys: readonly AttributeKey[] }[] = [
+  { id: 'Fisico', keys: ['pace', 'stamina', 'strength'] },
+  { id: 'Attacco', keys: ['finishing', 'longShots', 'heading'] },
+  { id: 'Tecnica', keys: ['passing', 'vision', 'crossing', 'dribbling', 'ballControl'] },
+  { id: 'Difesa', keys: ['tackling', 'marking', 'positioning'] },
+  { id: 'Mentalità', keys: ['composure'] },
+  { id: 'Portiere', keys: ['diving', 'handling', 'reflexes'] },
 ];
 
 /** All attributes are integers in 0-100. */
@@ -141,7 +177,10 @@ export interface Player {
 // Teams and tactics
 // ---------------------------------------------------------------------------
 
-export type FormationId = '4-4-2' | '4-3-3' | '3-5-2' | '4-2-3-1' | '5-3-2';
+export type FormationId =
+  | '4-4-2' | '4-3-3' | '4-2-3-1' | '4-1-4-1' | '4-5-1' | '4-3-1-2' | '4-3-2-1' | '4-4-1-1' | '4-2-2-2' | '4-1-2-1-2' | '4-2-4'
+  | '3-5-2' | '3-4-3' | '3-4-1-2' | '3-4-2-1' | '3-1-4-2' | '3-2-4-1' | '3-3-3-1' | '3-3-1-3' | '3-2-5' | '3-3-4'
+  | '5-3-2' | '5-4-1' | '5-2-3' | '5-1-3-1' | '5-3-1-1';
 
 export interface Tactics {
   formation: FormationId;
@@ -424,7 +463,7 @@ export interface TransferRecord {
   loan?: 'start' | 'end';
 }
 
-export type OfferKind = 'transfer' | 'loan' | 'renewal';
+export type OfferKind = 'transfer' | 'loan' | 'renewal' | 'free';
 export type OfferStatus = 'pending' | 'countered' | 'accepted' | 'rejected' | 'expired' | 'withdrawn';
 
 /**
@@ -493,6 +532,11 @@ export interface GameMeta {
   marketDay: number;
   createdAt: number;
   updatedAt: number;
+  /**
+   * Incremented on every save. Several browser tabs can play the same save:
+   * a tab whose copy is older than the stored revision reloads it first.
+   */
+  revision?: number;
 }
 
 export interface GameState {

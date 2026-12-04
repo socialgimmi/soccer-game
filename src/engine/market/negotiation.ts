@@ -56,7 +56,7 @@ export function addOffer(state: GameState, o: Omit<TransferOffer, 'id' | 'season
 
 /** Offers still waiting for an answer (contract renewals excluded). */
 export function openOffers(state: GameState): TransferOffer[] {
-  return state.offers.filter((o) => (o.status === 'pending' || o.status === 'countered') && o.kind !== 'renewal');
+  return state.offers.filter((o) => (o.status === 'pending' || o.status === 'countered') && o.kind !== 'renewal' && o.kind !== 'free');
 }
 
 /** Pending offers addressed to the user (bids for his players, proposals to him). */
@@ -97,8 +97,16 @@ const NEG = {
   buyerMax: [1.05, 1.45] as [number, number],
   /** Offers below this share of the hidden limit are lowballs (patience −2). */
   lowball: 0.7,
-  /** Share of the gap the other side concedes at each counter. */
+  /**
+   * Share of the remaining gap (between the current request and the hidden
+   * limit) conceded at each counter, for a serious offer. Lower offers get
+   * smaller steps, so a counter never jumps straight to the limit.
+   */
   concession: 0.4,
+  /** Below this gap (share of the limit) the other side stops moving. */
+  firmGap: 0.02,
+  /** Free agents need a club: their minimum is lower than for a transfer. */
+  freeAgentDiscount: 0.9,
   patience: [2, 4] as [number, number],
   /** Market days a club refuses new talks after they broke down. */
   cooldownDays: 3,
@@ -135,10 +143,34 @@ function onCooldown(state: GameState, playerId: number, buyerId: number): boolea
   );
 }
 
-/** Moves a counter towards the offer by the concession share, never past the limit. */
-function concede(current: number, offer: number, limit: number, upward: boolean): number {
-  const next = current + (offer - current) * NEG.concession;
-  return roundMoney(upward ? Math.min(limit, next) : Math.max(limit, next));
+/**
+ * New request after an offer that did not reach the hidden limit. The request
+ * moves towards the limit by a share of the remaining gap, smaller for
+ * offers far from it: the limit itself is never revealed by a single counter.
+ * `upward` is for buyers raising their bid (limit = their maximum).
+ */
+export function concede(current: number, offer: number, limit: number, upward: boolean): number {
+  const ratio = upward ? limit / Math.max(1, offer) : offer / Math.max(1, limit);
+  const seriousness = Math.max(0.15, Math.min(1, (ratio - 0.6) / 0.4));
+  const gap = Math.abs(current - limit);
+  if (gap <= limit * NEG.firmGap) return current;
+  const step = gap * NEG.concession * seriousness;
+  const next = upward ? Math.min(limit, current + step) : Math.max(limit, current - step);
+  // Three significant digits (finer than roundMoney, so small steps survive);
+  // rounding must not cross the limit.
+  const unit = Math.pow(10, Math.max(3, Math.floor(Math.log10(Math.max(1, next))) - 2));
+  const rounded = Math.round(next / unit) * unit;
+  return upward ? Math.min(rounded, limit) : Math.max(rounded, limit);
+}
+
+/** How a negotiation is going, from the other side's remaining patience. */
+export type Mood = 'calm' | 'impatient' | 'lastChance' | 'closed';
+
+export function negotiationMood(o: Pick<TransferOffer, 'patience' | 'status'> | undefined): Mood {
+  if (!o) return 'calm';
+  if (o.status === 'rejected') return 'closed';
+  const p = o.patience ?? 3;
+  return p >= 2 ? 'calm' : p === 1 ? 'impatient' : 'lastChance';
 }
 
 // ---------------------------------------------------------------------------
@@ -315,7 +347,7 @@ export function negotiateRenewal(state: GameState, p: Player, baseAsk: number, s
   if (salary >= reserve) {
     o.status = 'accepted';
     const first = state.meta.phase === 'offseason' ? state.meta.season : state.meta.season + 1;
-    return { result: 'signed', salary: roundMoney(salary), expiresSeason: first + years - 1, offer: o };
+    return { result: 'signed', salary: Math.round(salary / 1000) * 1000, expiresSeason: first + years - 1, offer: o };
   }
   o.patience = (o.patience ?? 3) - (salary < reserve * NEG.lowball ? 2 : 1);
   if (o.patience < 0) {
@@ -325,6 +357,70 @@ export function negotiateRenewal(state: GameState, p: Player, baseAsk: number, s
   o.salaryAsk = concede(o.salaryAsk ?? baseAsk, salary, reserve, false);
   o.status = 'countered';
   return { result: 'counter', ask: o.salaryAsk, message: `${p.lastName} rifiuta ma scende a ${o.salaryAsk} l'anno.`, offer: o };
+}
+
+// ---------------------------------------------------------------------------
+// Free agents
+// ---------------------------------------------------------------------------
+
+/** Salary a free agent currently asks the user (his request goes down during the talks). */
+export function freeAgentAsk(state: GameState, p: Player, years = 2): number {
+  const o = state.offers.find((x) => x.kind === 'free' && x.playerId === p.id && x.season === state.meta.season && (x.status === 'pending' || x.status === 'countered'));
+  return o?.salaryAsk ?? playerSalaryTerms(state, p, state.meta.userTeamId, years).ask;
+}
+
+/**
+ * The user offers a contract to a free agent. Like any player he has a hidden
+ * minimum below his request (lower than for a transfer: he needs a club),
+ * counters with a lower request, and walks away after too many low offers.
+ */
+export function negotiateFreeAgent(state: GameState, playerId: number, salary: number, years = 2): BidOutcome {
+  const userId = state.meta.userTeamId;
+  const p = state.players[playerId];
+  if (!p || p.retired || p.teamId !== null) return { result: 'rejected', reason: 'Il giocatore non è svincolato.' };
+  if (onCooldown(state, playerId, userId)) return { result: 'rejected', reason: `${p.lastName} non vuole più trattare per qualche giorno.` };
+  const afford = canAfford(state, userId, 0, salary);
+  if (!afford.ok) return { result: 'rejected', reason: afford.reason };
+  const terms = playerSalaryTerms(state, p, userId, years);
+  let offer = state.offers.find((x) => x.kind === 'free' && x.playerId === p.id && x.buyerId === userId && (x.status === 'pending' || x.status === 'countered'));
+  if (!offer) {
+    const r = negRng(state, `free:${p.id}:${state.meta.marketDay}`);
+    offer = addOffer(state, {
+      kind: 'free',
+      playerId,
+      buyerId: userId,
+      sellerId: userId,
+      fee: 0,
+      salary,
+      years,
+      status: 'pending',
+      salaryAsk: terms.ask,
+      patience: r.int(...NEG.patience) + 1,
+      rounds: 0,
+    });
+  }
+  offer.salary = salary;
+  offer.years = years;
+  offer.rounds = (offer.rounds ?? 0) + 1;
+  // The minimum depends on the contract length (veterans want long deals).
+  const reserve = roundMoney(terms.reserve * NEG.freeAgentDiscount);
+  offer.salaryReserve = reserve;
+  if (salary >= reserve) {
+    transferPlayer(state, p, userId, 0, salary);
+    p.contract.expiresSeason = (state.meta.phase === 'offseason' ? state.meta.season : state.meta.season + 1) + years - 1;
+    offer.status = 'accepted';
+    return { result: 'done', offer };
+  }
+  offer.patience = (offer.patience ?? 2) - (salary < reserve * NEG.lowball ? 2 : 1);
+  if (offer.patience < 0) {
+    offer.status = 'rejected';
+    offer.note = 'Trattativa interrotta';
+    return { result: 'rejected', offer, reason: `${p.firstName} ${p.lastName} rifiuta: lo stipendio offerto è troppo basso.` };
+  }
+  offer.salaryAsk = concede(Math.max(reserve, offer.salaryAsk ?? terms.ask), salary, reserve, false);
+  offer.status = 'countered';
+  offer.note = `Il giocatore chiede ${offer.salaryAsk} l'anno`;
+  return { result: 'salary', offer, salaryAsk: offer.salaryAsk };
 }
 
 // ---------------------------------------------------------------------------

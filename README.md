@@ -74,12 +74,23 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
 
 1. Nella schermata iniziale scegli nome, seed (facoltativo), il campionato e il club.
    Le stelle confrontano la forza su scala assoluta (5 = le big dei campionati maggiori).
-2. **Formazione**: scegli il modulo, clicca un ruolo sul campo e poi un giocatore per
-   scambiarli. Il numero sotto il nome è il rendimento nel ruolo (in rosso se fuori ruolo).
+2. **Formazione**: scegli uno dei 26 moduli (difesa a 4: 4-4-2, 4-3-3, 4-2-3-1, 4-1-4-1,
+   4-5-1, 4-3-1-2, 4-3-2-1, 4-4-1-1, 4-2-2-2, 4-1-2-1-2, 4-2-4; difesa a 3: 3-5-2, 3-4-3,
+   3-4-1-2, 3-4-2-1, 3-1-4-2, 3-2-4-1, 3-3-3-1, 3-3-1-3, 3-2-5, 3-3-4; difesa a 5: 5-3-2,
+   5-4-1, 5-2-3, 5-1-3-1, 5-3-1-1). Ogni modulo ha uno stile ricavato dalla sua forma (più
+   attaccanti e trequartisti spingono l'attacco ma scoprono la difesa, e viceversa; più
+   centrocampisti danno più possesso); nessun modulo è superiore agli altri a parità di
+   rosa. Clicca un ruolo sul campo e poi un giocatore per scambiarli. Il numero sotto il nome è il rendimento nel ruolo (in rosso se fuori ruolo).
    "Formazione automatica" sceglie i migliori; la casella "Aggiorna automaticamente" lo fa
    prima di ogni partita (consigliato quando simuli molte giornate: tiene conto della stanchezza).
 3. **Simula prossima giornata**, **Guarda la partita** (simula la giornata e mostra la tua
    partita minuto per minuto) o **Simula fino a fine stagione**.
+   Ogni giocatore ha 18 attributi in sei gruppi: fisico (velocità, resistenza, forza),
+   attacco (finalizzazione, tiro da fuori, colpo di testa), tecnica (passaggio, visione di
+   gioco, cross, dribbling, controllo di palla), difesa (contrasto, marcatura, posizione),
+   mentalità (freddezza) e portiere (tuffo, presa, riflessi). L'OVR pesa gli attributi in
+   base al ruolo; in partita la finalizzazione e la freddezza decidono i tiri e i rigori,
+   passaggio, visione e cross gli assist, la resistenza la stanchezza.
 4. **Vivaio**: ogni club ha una Primavera (visibile anche per le altre squadre). I giovani si
    allenano ogni 4 giornate con l'indirizzo che scegli (tecnica, tiro, difesa, fisico,
    portiere): se l'indirizzo combacia con il ruolo l'OVR sale di più. Puoi promuoverli in
@@ -118,13 +129,23 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    retrocede. Salva la stagione nell'**Albo d'oro** (per campionato) e apre la pausa
    estiva: i giocatori crescono o calano, i più anziani si ritirano, arrivano i giovani del
    vivaio, le squadre CPU rinnovano, vendono e comprano. Le **Notizie** riassumono tutto.
-9. Nella pausa estiva rinnovi i contratti scaduti (**Contratti**: si tratta come sul
-   mercato, entro il monte ingaggi; dopo troppe offerte basse il giocatore rompe) e usi il **Mercato**
+9. Nella pausa estiva rinnovi i contratti scaduti (**Contratti**: ogni giocatore tratta
+   per conto suo, con un minimo nascosto sotto la richiesta; a ogni offerta bassa abbassa
+   un po' la richiesta senza mai rivelare il minimo, e il "clima della trattativa" mostra
+   quanta pazienza gli resta; dopo troppe offerte basse rompe. Lo stesso vale per gli
+   svincolati e per lo stipendio nei trasferimenti) e usi il **Mercato**
    (vedi sopra). Chi non rinnovi lascia la squadra quando premi **Inizia la stagione**.
 10. **Salvataggi**: ogni nuova partita è uno slot; "Salva copia" crea un altro slot dalla
    partita corrente; "Esporta" scarica un file JSON, che si reimporta dal menu principale
-   (sempre come nuovo slot). I salvataggi della versione 0.2 e precedenti non sono
-   compatibili con il mondo a 17 campionati e vengono rifiutati con un messaggio.
+   (sempre come nuovo slot). I salvataggi della versione 0.3 vengono convertiti ai nuovi
+   attributi; quelli della 0.2 e precedenti non sono compatibili con il mondo a 17
+   campionati e vengono rifiutati con un messaggio.
+11. **Più schede**: puoi giocare la stessa partita in più schede o finestre (anche aperte
+   con clic destro → nuova scheda). Ogni azione è una transazione: sotto un blocco condiviso
+   tra le schede (Web Locks) la scheda ricarica la versione più recente, applica l'azione,
+   la salva con un nuovo numero di revisione e avvisa le altre (BroadcastChannel), che si
+   aggiornano subito. Nessuna azione viene persa o sovrascritta, anche mentre un'altra
+   scheda sta simulando la stagione.
 
 Lo stato della partita vive nello store Zustand: il motore lo modifica sul posto e lo store
 incrementa un contatore di revisione per far ridisegnare i componenti (più economico che
@@ -233,6 +254,9 @@ Dopo una modifica lancia `npm test`: la riga `[match stats]` nel log mostra i va
       rapida per gli altri); economia per campionato; mercato tra paesi; margini di
       trattativa per club e giocatori; abbonamenti, sponsor, prestiti bancari, centro
       sportivo e paracadute
+- [x] Versione 0.4: 26 moduli, 18 attributi per giocatore (con conversione dei
+      salvataggi), trattative individuali con concessioni graduali per rinnovi,
+      stipendi e svincolati, sincronizzazione tra più schede
 
 Semplificazioni note: i playoff greci sono ridotti alla stagione regolare; la Serie C
 non ha la fase nazionale completa dei playoff (un tabellone unico a eliminazione).

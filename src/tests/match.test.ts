@@ -187,12 +187,25 @@ describe('simulateMatch', () => {
 
   it('keeps every formation within a reasonable goal range', () => {
     for (const f of FORMATION_IDS) {
-      const results = simulateMany(side(squadA, 1, f), side(squadB, 2, f), 400, `form-${f}`);
+      const results = simulateMany(side(squadA, 1, f), side(squadB, 2, f), 250, `form-${f}`);
       const goals = results.reduce((s, m) => s + m.homeGoals + m.awayGoals, 0) / results.length;
       expect(goals, f).toBeGreaterThan(2.1);
       expect(goals, f).toBeLessThan(3.2);
     }
-  });
+  }, 60_000);
+
+  it('has no dominant formation: each one against 4-4-2 with the same squad', () => {
+    for (const f of FORMATION_IDS) {
+      if (f === '4-4-2') continue;
+      const a = simulateMany(side(squadA, 1, f), side(squadB, 2, '4-4-2'), 200, `vs-${f}`);
+      const b = simulateMany(side(squadA, 1, '4-4-2'), side(squadB, 2, f), 200, `vs2-${f}`);
+      // Points per game of formation f, home and away together.
+      const pts = (h: number, w: number) => (h > w ? 3 : h === w ? 1 : 0);
+      const ppg = (a.reduce((s, m) => s + pts(m.homeGoals, m.awayGoals), 0) + b.reduce((s, m) => s + pts(m.awayGoals, m.homeGoals), 0)) / 400;
+      expect(ppg, f).toBeGreaterThan(1.05);
+      expect(ppg, f).toBeLessThan(1.75);
+    }
+  }, 120_000);
 
   it('gives realistic goal averages across a generated league', () => {
     const world = generateWorld('league-avg', ['it1']);

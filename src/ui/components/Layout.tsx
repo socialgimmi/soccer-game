@@ -104,8 +104,10 @@ export function Layout({ children }: { children: ReactNode }) {
   const watchMatch = async () => {
     const played = await playNextRound();
     if (played === null) return;
-    const f = seasonFixtures(game).find(
-      (x) => x.round === played && (x.homeId === team.id || x.awayId === team.id) && x.competitionId === userCompetition(game),
+    // The game may have been reloaded from another tab: read the current one.
+    const g = useGameStore.getState().game!;
+    const f = seasonFixtures(g).find(
+      (x) => x.round === played && (x.homeId === team.id || x.awayId === team.id) && x.competitionId === userCompetition(g),
     );
     if (f) navigate(`/partita/${f.id}/live`);
   };

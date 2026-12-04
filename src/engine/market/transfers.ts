@@ -82,7 +82,9 @@ export function transferPlayer(state: GameState, p: Player, toTeamId: number | n
   p.transferListed = false;
   if (from !== null) dropFromTactics(state, from, p.id);
   if (toTeamId !== null) {
-    p.contract = { salary: roundMoney(salary ?? joiningSalary(state, p, toTeamId)), expiresSeason: contractStart(state) + TRANSFERS.contractYears - 1 };
+    // An agreed salary is kept to the thousand (not rounded down below what was agreed).
+    const pay = salary !== undefined ? Math.round(salary / 1000) * 1000 : roundMoney(joiningSalary(state, p, toTeamId));
+    p.contract = { salary: pay, expiresSeason: contractStart(state) + TRANSFERS.contractYears - 1 };
   } else {
     p.contract = { ...p.contract, expiresSeason: Math.min(p.contract.expiresSeason, state.meta.season - 1) };
   }

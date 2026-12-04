@@ -115,6 +115,13 @@ export function pickBench(squad: Player[], lineup: (number | null)[]): number[] 
   return bench.map((p) => p.id);
 }
 
+/** Deterministic 0-1 preference of a club for a formation. */
+function clubTaste(teamId: number, formation: FormationId): number {
+  let h = (teamId + 1) * 2654435761;
+  for (let i = 0; i < formation.length; i++) h = Math.imul(h ^ formation.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 1000) / 1000;
+}
+
 /** Best formation and lineup for a squad (used by CPU teams). */
 export function bestLineup(
   squad: Player[],
@@ -122,10 +129,18 @@ export function bestLineup(
   previous?: ReadonlySet<number>,
 ): LineupChoice {
   let best: LineupChoice | null = null;
+  let bestValue = -Infinity;
   const cache = ratingsFor(squad.filter(isAvailable), previous);
+  const teamId = squad[0]?.teamId ?? 0;
   for (const f of formations) {
     const choice = pickLineup(f, squad, previous, cache);
-    if (!best || choice.score > best.score + 1e-9) best = choice;
+    // Each club has a stable taste among formations of (nearly) equal value,
+    // e.g. 4-2-3-1 rather than 4-5-1: a small bonus, well below one player's rating.
+    const value = choice.score + LINEUP.formationTaste * clubTaste(teamId, f);
+    if (value > bestValue) {
+      best = choice;
+      bestValue = value;
+    }
   }
   return best!;
 }

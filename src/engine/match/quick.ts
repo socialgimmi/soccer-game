@@ -1,3 +1,4 @@
+import { assistSkill, penaltySkill, shotSkill } from '../ratings';
 /**
  * Fast match simulation for the leagues the user is not playing in.
  *
@@ -43,7 +44,7 @@ function build(input: MatchSideInput): QSide {
   };
 }
 
-const shooterW = (o: { p: Player; role: Role }) => MATCH.shooterWeight[o.role] * Math.pow(o.p.attrs.shooting / 60, 2);
+const shooterW = (o: { p: Player; role: Role }) => MATCH.shooterWeight[o.role] * Math.pow(shotSkill(o.p.attrs) / 60, 2);
 
 export function quickSimulateMatch(homeIn: MatchSideInput, awayIn: MatchSideInput, rng: Rng, ctx: MatchContext): MatchResult {
   const home = build(homeIn);
@@ -73,7 +74,7 @@ export function quickSimulateMatch(homeIn: MatchSideInput, awayIn: MatchSideInpu
     const keeper = uo.keeper;
     // Per-shooter open-play conversion.
     const conv = outfield.map((o) => {
-      const shooting = o.p.attrs.shooting * fitnessFactor(o.energy);
+      const shooting = shotSkill(o.p.attrs) * fitnessFactor(o.energy);
       const pOn = Math.max(0.2, Math.min(0.7, MATCH.onTargetBase + (shooting - uo.defense) * MATCH.onTargetPerPoint));
       const pGoal = Math.max(0.05, Math.min(0.8, MATCH.goalBase * Math.exp((shooting - keeper) / MATCH.goalScale)));
       return { o, w: shooterW(o), pOn, pGoal };
@@ -81,8 +82,8 @@ export function quickSimulateMatch(homeIn: MatchSideInput, awayIn: MatchSideInpu
     const wsum = conv.reduce((s, c) => s + c.w, 0) || 1;
     const openConv = (1 - MATCH.blockedBase) * conv.reduce((s, c) => s + c.w * c.pOn * c.pGoal, 0) / wsum;
     const onTargetRate = (1 - MATCH.blockedBase) * conv.reduce((s, c) => s + c.w * c.pOn, 0) / wsum;
-    const best = outfield.reduce((a, b) => (b.p.attrs.shooting > a.p.attrs.shooting ? b : a));
-    const penConv = Math.min(0.92, MATCH.penaltyConversion + (best.p.attrs.shooting - keeper) / 400);
+    const best = outfield.reduce((a, b) => (penaltySkill(b.p.attrs) > penaltySkill(a.p.attrs) ? b : a));
+    const penConv = Math.min(0.92, MATCH.penaltyConversion + (penaltySkill(best.p.attrs) - keeper) / 400);
     const openShare = 1 - MATCH.ownGoalShare - MATCH.penaltyShare;
     const lambda = expShots * (MATCH.ownGoalShare + MATCH.penaltyShare * penConv + openShare * openConv);
     const goals = rng.poisson(lambda);
@@ -111,7 +112,7 @@ export function quickSimulateMatch(homeIn: MatchSideInput, awayIn: MatchSideInpu
       let assistId: number | undefined;
       const mates = outfield.filter((o) => o !== scorer);
       if (mates.length && rng.chance(MATCH.assistShare)) {
-        const a = rng.weighted(mates, (o) => MATCH.assistWeight[o.role] * o.p.attrs.passing);
+        const a = rng.weighted(mates, (o) => MATCH.assistWeight[o.role] * assistSkill(o.p.attrs));
         a.line.assists++;
         assistId = a.p.id;
       }

@@ -17,6 +17,25 @@ export function computeOvr(attrs: Attributes, role: Role): number {
   return Math.round(sum);
 }
 
+/** Shooting quality used by the match engine (who shoots, how well). */
+export function shotSkill(a: Attributes): number {
+  return 0.6 * a.finishing + 0.25 * a.composure + 0.15 * a.longShots;
+}
+
+/** Penalty kicks. */
+export function penaltySkill(a: Attributes): number {
+  return 0.6 * a.finishing + 0.4 * a.composure;
+}
+
+/** Chance of providing the last pass. */
+export function assistSkill(a: Attributes): number {
+  return 0.45 * a.passing + 0.35 * a.vision + 0.2 * a.crossing;
+}
+
+export function goalkeeping(a: Attributes): number {
+  return 0.4 * a.reflexes + 0.35 * a.diving + 0.25 * a.handling;
+}
+
 export function playerOvr(p: Player): number {
   return computeOvr(p.attrs, p.role);
 }

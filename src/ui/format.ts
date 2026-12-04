@@ -1,29 +1,49 @@
 import { REGION_BY_ID } from '../engine/generator/regions';
-import type { MatchEvent, Player, Role } from '../engine/types';
+import type { AttributeKey, MatchEvent, Player, Role } from '../engine/types';
 
 export const ROLE_LABEL: Record<Role, string> = { POR: 'Portiere', DIF: 'Difensore', CEN: 'Centrocampista', ATT: 'Attaccante' };
 
-export const ATTRIBUTE_LABEL = {
-  pace: 'Ritmo',
-  shooting: 'Tiro',
+export const ATTRIBUTE_LABEL: Record<AttributeKey, string> = {
+  pace: 'Velocità',
+  stamina: 'Resistenza',
+  strength: 'Forza',
+  finishing: 'Finalizzazione',
+  longShots: 'Tiro da fuori',
+  heading: 'Colpo di testa',
   passing: 'Passaggio',
+  vision: 'Visione di gioco',
+  crossing: 'Cross',
   dribbling: 'Dribbling',
-  defending: 'Difesa',
-  physical: 'Fisico',
-  diving: 'Parate',
+  ballControl: 'Controllo di palla',
+  tackling: 'Contrasto',
+  marking: 'Marcatura',
+  positioning: 'Posizione',
+  composure: 'Freddezza',
+  diving: 'Tuffo',
+  handling: 'Presa',
   reflexes: 'Riflessi',
-} as const;
+};
 
-export const ATTRIBUTE_SHORT = {
-  pace: 'RIT',
-  shooting: 'TIR',
+export const ATTRIBUTE_SHORT: Record<AttributeKey, string> = {
+  pace: 'VEL',
+  stamina: 'RES',
+  strength: 'FOR',
+  finishing: 'FIN',
+  longShots: 'TDF',
+  heading: 'TES',
   passing: 'PAS',
+  vision: 'VIS',
+  crossing: 'CRO',
   dribbling: 'DRI',
-  defending: 'DIF',
-  physical: 'FIS',
-  diving: 'PAR',
+  ballControl: 'CON',
+  tackling: 'CTR',
+  marking: 'MAR',
+  positioning: 'POS',
+  composure: 'FRE',
+  diving: 'TUF',
+  handling: 'PRE',
   reflexes: 'RIF',
-} as const;
+};
 
 export function money(x: number): string {
   const sign = x < 0 ? '−' : '';

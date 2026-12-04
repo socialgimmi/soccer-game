@@ -7,7 +7,7 @@
  * `npm test`: the statistical test checks that results stay realistic.
  */
 
-import type { AttributeKey, FormationId, Role } from './types';
+import type { AttributeKey, Role } from './types';
 
 // ---------------------------------------------------------------------------
 // League and world generation
@@ -88,11 +88,26 @@ export const GENERATION = {
  * OVR weights per role: OVR = sum(attribute * weight). Each row sums to 1.
  */
 export const OVR_WEIGHTS: Record<Role, Partial<Record<AttributeKey, number>>> = {
-  POR: { diving: 0.4, reflexes: 0.4, physical: 0.08, passing: 0.07, pace: 0.05 },
-  DIF: { defending: 0.4, physical: 0.22, pace: 0.15, passing: 0.13, dribbling: 0.05, shooting: 0.05 },
-  CEN: { passing: 0.32, dribbling: 0.18, defending: 0.14, shooting: 0.14, physical: 0.11, pace: 0.11 },
-  ATT: { shooting: 0.38, pace: 0.2, dribbling: 0.18, physical: 0.12, passing: 0.12 },
+  POR: { reflexes: 0.3, diving: 0.25, handling: 0.2, positioning: 0.1, passing: 0.05, composure: 0.05, strength: 0.05 },
+  DIF: { tackling: 0.2, marking: 0.2, positioning: 0.12, strength: 0.12, heading: 0.1, pace: 0.1, passing: 0.08, composure: 0.05, stamina: 0.03 },
+  CEN: {
+    passing: 0.2,
+    vision: 0.14,
+    ballControl: 0.12,
+    dribbling: 0.08,
+    tackling: 0.08,
+    stamina: 0.08,
+    longShots: 0.07,
+    positioning: 0.06,
+    composure: 0.06,
+    pace: 0.05,
+    crossing: 0.03,
+    strength: 0.03,
+  },
+  ATT: { finishing: 0.25, pace: 0.12, dribbling: 0.12, composure: 0.1, ballControl: 0.1, heading: 0.08, longShots: 0.06, strength: 0.06, passing: 0.06, crossing: 0.05 },
 };
+
+const GK_SKILLS_OUTFIELD = { diving: -55, handling: -55, reflexes: -55 };
 
 /**
  * Attribute profile per role: offset of each attribute from the player's
@@ -100,10 +115,22 @@ export const OVR_WEIGHTS: Record<Role, Partial<Record<AttributeKey, number>>> = 
  * skills; outfield players have very low goalkeeping skills.
  */
 export const ROLE_PROFILES: Record<Role, Record<AttributeKey, number>> = {
-  POR: { pace: -20, shooting: -40, passing: -15, dribbling: -30, defending: -25, physical: -5, diving: 4, reflexes: 4 },
-  DIF: { pace: -2, shooting: -16, passing: -6, dribbling: -10, defending: 8, physical: 4, diving: -55, reflexes: -55 },
-  CEN: { pace: -4, shooting: -5, passing: 6, dribbling: 2, defending: -6, physical: -4, diving: -55, reflexes: -55 },
-  ATT: { pace: 3, shooting: 6, passing: -6, dribbling: 2, defending: -30, physical: -3, diving: -55, reflexes: -55 },
+  POR: {
+    pace: -20, stamina: -15, strength: -5, finishing: -45, longShots: -40, heading: -30, passing: -15, vision: -20, crossing: -35,
+    dribbling: -35, ballControl: -25, tackling: -35, marking: -35, positioning: 2, composure: 0, diving: 4, handling: 3, reflexes: 4,
+  },
+  DIF: {
+    pace: -2, stamina: 0, strength: 4, finishing: -25, longShots: -18, heading: 4, passing: -6, vision: -12, crossing: -10,
+    dribbling: -12, ballControl: -8, tackling: 7, marking: 7, positioning: 5, composure: -2, ...GK_SKILLS_OUTFIELD,
+  },
+  CEN: {
+    pace: -4, stamina: 3, strength: -6, finishing: -10, longShots: 0, heading: -12, passing: 6, vision: 4, crossing: -2,
+    dribbling: 0, ballControl: 4, tackling: -5, marking: -10, positioning: -2, composure: 0, ...GK_SKILLS_OUTFIELD,
+  },
+  ATT: {
+    pace: 3, stamina: -4, strength: -4, finishing: 6, longShots: -2, heading: -2, passing: -6, vision: -6, crossing: -8,
+    dribbling: 2, ballControl: 2, tackling: -32, marking: -36, positioning: -20, composure: 2, ...GK_SKILLS_OUTFIELD,
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -164,6 +191,8 @@ export const ROLE_FIT: Record<Role, Record<Role, number>> = {
 };
 
 export const LINEUP = {
+  /** CPU clubs: bonus (sum of ratings) for their favourite formations among near-equal ones. */
+  formationTaste: 4,
   /** Number of substitutes on the bench. */
   benchSize: 9,
   /**
@@ -195,15 +224,18 @@ export const UNIT_WEIGHTS: Record<Exclude<Role, 'POR'>, { attack: number; midfie
 };
 
 /**
- * Style modifiers per formation, multiplied into each unit. Keep them small:
- * a 1% change is ~0.7 rating points (see chanceScale).
+ * Style modifiers per formation (see formationStyle in formations.ts), relative
+ * to 4-4-2. Keep them small: a 1% change is ~0.7 rating points (see chanceScale).
  */
-export const FORMATION_STYLE: Record<FormationId, { attack: number; midfield: number; defense: number }> = {
-  '4-4-2': { attack: 1.0, midfield: 1.0, defense: 1.0 },
-  '4-3-3': { attack: 1.01, midfield: 0.998, defense: 0.993 },
-  '3-5-2': { attack: 1.003, midfield: 1.012, defense: 0.986 },
-  '4-2-3-1': { attack: 1.004, midfield: 1.004, defense: 0.996 },
-  '5-3-2': { attack: 0.99, midfield: 0.996, defense: 1.013 },
+export const FORMATION_STYLE_COEF = {
+  /** Attack bonus per extra forward (half for each advanced midfielder). */
+  attackPerForward: 0.006,
+  /** Defence bonus per extra defender (half for each holding midfielder). */
+  defensePerDefender: 0.006,
+  /** Each extra forward weakens the defence, each extra defender the attack. */
+  crossPenalty: 0.003,
+  /** Midfield (possession) bonus per extra midfielder. */
+  midfieldPerPlayer: 0.004,
 };
 
 export const MATCH = {
@@ -223,7 +255,7 @@ export const MATCH = {
    * Base probability that a team creates a shot in one minute, for equal
    * teams with 50% possession (~0.14 = 12.6 shots per 90').
    */
-  baseShotPerMinute: 0.125,
+  baseShotPerMinute: 0.128,
   /** How much possession share affects shot creation (0 = not at all). */
   possessionWeight: 0.6,
   /**
@@ -235,9 +267,9 @@ export const MATCH = {
    */
   chanceScale: 20,
   /** Multiplier on home chances and its inverse on away chances. */
-  homeAdvantage: 1.07,
+  homeAdvantage: 1.08,
   /** Trailing teams push: chance multiplier per goal of deficit (2nd half). */
-  trailingPush: 0.015,
+  trailingPush: 0.01,
 
   // --- Shots ----------------------------------------------------------------
   /** Share of chances that become a penalty. */
@@ -352,7 +384,10 @@ export const PROGRESSION = {
    * How the change is spread over attributes when declining: speed and
    * physique fall faster, technique slower.
    */
-  declineAttributeFactor: { pace: 1.6, physical: 1.4, shooting: 0.7, passing: 0.6, dribbling: 0.9, defending: 0.8, diving: 1, reflexes: 1.1 },
+  declineAttributeFactor: {
+    pace: 1.7, stamina: 1.5, strength: 1.1, finishing: 0.7, longShots: 0.6, heading: 0.8, passing: 0.5, vision: 0.3, crossing: 0.7,
+    dribbling: 1.0, ballControl: 0.6, tackling: 0.9, marking: 0.6, positioning: 0.4, composure: 0.2, diving: 1.1, handling: 0.8, reflexes: 1.2,
+  } as Partial<Record<AttributeKey, number>>,
   /** Random noise per attribute (standard deviation) in each yearly update. */
   attributeNoiseSd: 1.2,
 };
@@ -414,11 +449,11 @@ export const TRAINING = {
   /** Attribute emphasis of each focus (others get `otherFactor`). */
   focus: {
     bilanciato: [],
-    tecnica: ['passing', 'dribbling'],
-    tiro: ['shooting', 'dribbling'],
-    difesa: ['defending', 'physical'],
-    fisico: ['pace', 'physical'],
-    portiere: ['diving', 'reflexes'],
+    tecnica: ['passing', 'vision', 'crossing', 'dribbling', 'ballControl'],
+    tiro: ['finishing', 'longShots', 'heading', 'composure'],
+    difesa: ['tackling', 'marking', 'positioning', 'heading'],
+    fisico: ['pace', 'stamina', 'strength'],
+    portiere: ['diving', 'handling', 'reflexes', 'positioning'],
   } as Record<string, AttributeKey[]>,
   focusFactor: 2,
   otherFactor: 0.75,

@@ -11,6 +11,8 @@ export interface SaveSummary {
   /** Next round to play, or null if the season is over. */
   nextRound: number | null;
   updatedAt: number;
+  /** Revision of the stored game (see GameMeta.revision). */
+  revision?: number;
 }
 
 interface CalcioDB extends DBSchema {
@@ -35,6 +37,10 @@ function db(): Promise<IDBPDatabase<CalcioDB>> {
 export async function listSaves(): Promise<SaveSummary[]> {
   const all = await (await db()).getAll('index');
   return all.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export async function readSummary(saveId: string): Promise<SaveSummary | undefined> {
+  return (await db()).get('index', saveId);
 }
 
 export async function readGame(saveId: string): Promise<GameState | undefined> {

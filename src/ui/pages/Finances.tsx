@@ -1,3 +1,4 @@
+import type { GameState } from '../../engine/types';
 import { Building2, Dumbbell, GraduationCap, Handshake, Landmark, ShoppingBag, Ticket } from 'lucide-react';
 import { useState } from 'react';
 import { FINANCE } from '../../engine/config';
@@ -109,8 +110,8 @@ export function FinancesPage() {
   const games = homeGamesPerSeason(team);
   const balance = projectedRevenue(team) - payroll - projectedCosts(team) - loanInstalment(team);
 
-  const run = async (fn: () => InvestResult, what: string) => {
-    const r = await mutate(() => fn());
+  const run = async (fn: (g: GameState) => InvestResult, what: string) => {
+    const r = await mutate((g) => fn(g));
     notify(r.ok ? `${what}${r.cost ? `: ${money(r.cost)}` : ''}.` : r.reason, r.ok ? 'ok' : 'err');
   };
 
@@ -154,7 +155,7 @@ export function FinancesPage() {
                 +{f.stadiumExpansion.seats.toLocaleString('it-IT')} posti pronti nel {seasonLabel(f.stadiumExpansion.readySeason)}
               </span>
             ) : (
-              <button className="btn-primary" disabled={f.cash < expansionCost(team)} onClick={() => void run(() => expandStadium(game, userId), 'Ampliamento avviato')} data-testid="expand-stadium">
+              <button className="btn-primary" disabled={f.cash < expansionCost(team)} onClick={() => void run((g) => expandStadium(g, userId), 'Ampliamento avviato')} data-testid="expand-stadium">
                 Amplia di {FINANCE.expansionSeats.toLocaleString('it-IT')} posti ({money(expansionCost(team))})
               </button>
             )}
@@ -215,7 +216,7 @@ export function FinancesPage() {
                       {money(o.perSeason)}/anno{o.bonus ? ` + ${money(o.bonus)} se entro il ${o.bonusPosition}°` : ''} · fino al {seasonLabel(o.untilSeason)}
                     </span>
                   </div>
-                  <button className="btn-sm btn-primary" onClick={() => void run(() => chooseSponsor(game, userId, i), `Firmato con ${o.name}`)}>
+                  <button className="btn-sm btn-primary" onClick={() => void run((g) => chooseSponsor(g, userId, i), `Firmato con ${o.name}`)}>
                     Firma
                   </button>
                 </div>
@@ -246,11 +247,11 @@ export function FinancesPage() {
             <span className="row">
               <input type="number" step={0.5} min={0} style={{ width: 100 }} value={loanAmount} onChange={(e) => setLoanAmount(Number(e.target.value))} aria-label="Importo in milioni" />
               <span className="muted small">mln</span>
-              <button className="btn-sm btn-primary" onClick={() => void run(() => takeLoan(game, userId, loanAmount * 1_000_000), 'Prestito ottenuto')} data-testid="take-loan">
+              <button className="btn-sm btn-primary" onClick={() => void run((g) => takeLoan(g, userId, loanAmount * 1_000_000), 'Prestito ottenuto')} data-testid="take-loan">
                 Chiedi prestito
               </button>
               {f.bankLoan && (
-                <button className="btn-sm" onClick={() => void run(() => repayLoan(game, userId), 'Prestito estinto')}>
+                <button className="btn-sm" onClick={() => void run((g) => repayLoan(g, userId), 'Prestito estinto')}>
                   Estingui
                 </button>
               )}
@@ -271,7 +272,7 @@ export function FinancesPage() {
               <dd>{f.fans.toLocaleString('it-IT')}</dd>
             </dl>
             {f.merchLevel < 5 && (
-              <button className="btn-primary" disabled={f.cash < merchUpgradeCost(team)} onClick={() => void run(() => upgradeMerch(game, userId), 'Negozi potenziati')} data-testid="upgrade-merch">
+              <button className="btn-primary" disabled={f.cash < merchUpgradeCost(team)} onClick={() => void run((g) => upgradeMerch(g, userId), 'Negozi potenziati')} data-testid="upgrade-merch">
                 Nuovi negozi e store online ({money(merchUpgradeCost(team))})
               </button>
             )}
@@ -287,7 +288,7 @@ export function FinancesPage() {
               Recupero più rapido tra le partite (+{Math.round(FINANCE.trainingRecoveryBonus * (f.trainingLevel - 1) * 10) / 10} punti di condizione a giornata) e {Math.round(FINANCE.trainingInjuryReduction * (f.trainingLevel - 1) * 100)}% di infortuni in meno. Costo {money(FINANCE.trainingCost[f.trainingLevel] * econ)} / anno.
             </span>
             {f.trainingLevel < 5 && (
-              <button className="btn-primary" disabled={f.cash < trainingUpgradeCost(team)} onClick={() => void run(() => upgradeTraining(game, userId), 'Centro sportivo potenziato')}>
+              <button className="btn-primary" disabled={f.cash < trainingUpgradeCost(team)} onClick={() => void run((g) => upgradeTraining(g, userId), 'Centro sportivo potenziato')}>
                 Potenzia ({money(trainingUpgradeCost(team))})
               </button>
             )}
@@ -301,7 +302,7 @@ export function FinancesPage() {
             </span>
             <span className="muted small">Costo {money(FINANCE.youthCost[f.youthLevel] * econ)} / anno. Migliora crescita e qualità dei giovani.</span>
             {f.youthLevel < 5 && (
-              <button className="btn-primary" disabled={f.cash < youthUpgradeCost(team)} onClick={() => void run(() => upgradeYouth(game, userId), 'Centro giovanile potenziato')}>
+              <button className="btn-primary" disabled={f.cash < youthUpgradeCost(team)} onClick={() => void run((g) => upgradeYouth(g, userId), 'Centro giovanile potenziato')}>
                 Potenzia ({money(youthUpgradeCost(team))})
               </button>
             )}

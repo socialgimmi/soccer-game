@@ -176,8 +176,8 @@ describe('player ratings', () => {
     const fw = generatePlayer(rng, { id: 2, role: 'ATT', age: 27, targetOvr: 75, season: 2027, teamId: null });
     expect(computeOvr(gk.attrs, 'ATT')).toBeLessThan(50);
     expect(computeOvr(fw.attrs, 'POR')).toBeLessThan(35);
-    expect(gk.attrs.reflexes).toBeGreaterThan(gk.attrs.shooting + 25);
-    expect(fw.attrs.shooting).toBeGreaterThan(fw.attrs.defending + 20);
+    expect(gk.attrs.reflexes).toBeGreaterThan(gk.attrs.finishing + 25);
+    expect(fw.attrs.finishing).toBeGreaterThan(fw.attrs.tackling + 20);
   });
 
   it('prices better and younger players higher', () => {

@@ -104,7 +104,7 @@ function addLine(p: Player, line: PlayerMatchLine, result: MatchResult): void {
 
 /** Fitness cost of a match for one player. */
 export function matchFatigue(p: Player, minutes: number): number {
-  const relief = Math.max(0, Math.min(0.6, (p.attrs.physical - 50) * FATIGUE.physicalRelief));
+  const relief = Math.max(0, Math.min(0.6, (p.attrs.stamina - 50) * FATIGUE.physicalRelief));
   const roleFactor = p.role === 'POR' ? FATIGUE.goalkeeperFactor : 1;
   return (FATIGUE.matchCost * (1 - relief) * roleFactor * minutes) / 90;
 }

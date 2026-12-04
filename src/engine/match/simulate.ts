@@ -17,9 +17,9 @@
  */
 
 import { fitnessFactor } from '../ai/lineup';
-import { FORMATION_STYLE, INJURIES, MATCH, ROLE_FIT, UNIT_WEIGHTS } from '../config';
-import { FORMATIONS } from '../formations';
-import { computeOvr } from '../ratings';
+import { INJURIES, MATCH, ROLE_FIT, UNIT_WEIGHTS } from '../config';
+import { FORMATIONS, FORMATION_STYLE } from '../formations';
+import { assistSkill, computeOvr, goalkeeping, penaltySkill, shotSkill } from '../ratings';
 import type { Rng } from '../rng';
 import type {
   FormationId,
@@ -98,7 +98,7 @@ const NORM = Object.fromEntries(
 ) as Record<FormationId, { attack: number; midfield: number; defense: number }>;
 
 export function keeperSkill(p: Player): number {
-  return 0.5 * p.attrs.diving + 0.5 * p.attrs.reflexes;
+  return goalkeeping(p.attrs);
 }
 
 function effectiveFactor(o: OnPitch): number {
@@ -287,10 +287,10 @@ export function simulateMatch(
     side.stats.shots++;
 
     if (r < MATCH.ownGoalShare + MATCH.penaltyShare) {
-      const taker = outfield.reduce((a, b) => (b.p.attrs.shooting > a.p.attrs.shooting ? b : a));
+      const taker = outfield.reduce((a, b) => (penaltySkill(b.p.attrs) > penaltySkill(a.p.attrs) ? b : a));
       taker.line.shots++;
       side.stats.shotsOnTarget++;
-      const pGoal = Math.min(0.92, MATCH.penaltyConversion + (taker.p.attrs.shooting - keeper) / 400);
+      const pGoal = Math.min(0.92, MATCH.penaltyConversion + (penaltySkill(taker.p.attrs) - keeper) / 400);
       if (rng.chance(pGoal)) {
         taker.line.goals++;
         scoreGoal(side, other);
@@ -305,10 +305,10 @@ export function simulateMatch(
 
     const shooter = rng.weighted(
       outfield,
-      (o) => MATCH.shooterWeight[o.role] * Math.pow(o.p.attrs.shooting / 60, 2),
+      (o) => MATCH.shooterWeight[o.role] * Math.pow(shotSkill(o.p.attrs) / 60, 2),
     );
     shooter.line.shots++;
-    const shooting = shooter.p.attrs.shooting * fitnessFactor(shooter.energy);
+    const shooting = shotSkill(shooter.p.attrs) * fitnessFactor(shooter.energy);
 
     if (rng.chance(MATCH.blockedBase)) {
       push({ type: 'shotBlocked', teamId: side.teamId, playerId: shooter.p.id });
@@ -329,7 +329,7 @@ export function simulateMatch(
       let assistId: number | undefined;
       const mates = outfield.filter((o) => o !== shooter);
       if (mates.length > 0 && rng.chance(MATCH.assistShare)) {
-        const a = rng.weighted(mates, (o) => MATCH.assistWeight[o.role] * o.p.attrs.passing);
+        const a = rng.weighted(mates, (o) => MATCH.assistWeight[o.role] * assistSkill(o.p.attrs));
         a.line.assists++;
         assistId = a.p.id;
       }
@@ -424,7 +424,7 @@ export function simulateMatch(
       injuries(side);
       for (const o of side.onPitch) {
         o.line.minutes++;
-        o.energy = Math.max(0, o.energy - MATCH.energyDrainPerMinute * (1.5 - o.p.attrs.physical / 100));
+        o.energy = Math.max(0, o.energy - MATCH.energyDrainPerMinute * (1.5 - o.p.attrs.stamina / 100));
       }
     }
   };

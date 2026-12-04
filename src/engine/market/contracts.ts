@@ -5,7 +5,7 @@ import { playerEcon, wageFactor } from '../leagues/economy';
 import { loanedOut, squadOf } from '../league/game';
 import { ageOf, playerOvr, roundMoney, salaryDemand } from '../ratings';
 import { Rng } from '../rng';
-import type { GameState, Player } from '../types';
+import type { GameState, Player, TransferOffer } from '../types';
 
 /**
  * Players whose contract needs renewing: during the season, those expiring
@@ -72,6 +72,11 @@ export function offerRenewal(state: GameState, playerId: number, salary: number,
 export function currentRenewalAsk(state: GameState, p: Player): number {
   const o = state.offers.find((x) => x.kind === 'renewal' && x.playerId === p.id && x.season === state.meta.season && x.status !== 'accepted');
   return o?.salaryAsk ?? renewalAsk(state, p);
+}
+
+/** The open renewal talks with a player this season, if any. */
+export function renewalTalks(state: GameState, p: Player): TransferOffer | undefined {
+  return state.offers.find((x) => x.kind === 'renewal' && x.playerId === p.id && x.season === state.meta.season && x.status !== 'accepted');
 }
 
 /** Whether the player has broken off the renewal talks this season. */

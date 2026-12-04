@@ -9,6 +9,9 @@ import {
   acceptProposal,
   addOffer,
   askingPrice,
+  concede,
+  freeAgentAsk,
+  negotiateFreeAgent,
   counterIncoming,
   loanOut,
   makeBid,
@@ -35,7 +38,10 @@ const newGame = (seed: string) => {
 };
 
 /** A CPU player that is not among his club's key players. */
-function benchPlayer(g: GameState, teamId: number): Player {
+function benchPlayer(g: GameState, preferred: number): Player {
+  // A club with a large enough squad to sell (the minimum is 22).
+  let teamId = preferred;
+  while (squadOf(g, teamId).length <= 23) teamId++;
   return squadOf(g, teamId).filter((p) => p.role !== 'POR').sort((a, b) => playerOvr(a) - playerOvr(b))[3];
 }
 
@@ -59,6 +65,7 @@ describe('user bids', () => {
   it('haggles: clubs sell below the asking price and come down step by step', () => {
     const g = newGame('offerte');
     const p = benchPlayer(g, 3);
+    const seller = p.teamId!;
     const ask = askingPrice(g, p);
     const salary = joiningSalary(g, p, 0) * 2;
     // A first offer below the hidden reserve gets a counter between offer and asking price.
@@ -76,7 +83,7 @@ describe('user bids', () => {
     const done = makeBid(g, p.id, reserve, salary);
     expect(done.result).toBe('done');
     expect(p.teamId).toBe(0);
-    expect(g.teams[3].finances.ledger.transfersIn).toBe(reserve);
+    expect(g.teams[seller].finances.ledger.transfersIn).toBe(reserve);
   });
 
   it('breaks off talks after repeated lowball offers', () => {
@@ -94,7 +101,7 @@ describe('user bids', () => {
     const p = benchPlayer(g, 6);
     const ask = askingPrice(g, p);
     const counter = makeBid(g, p.id, Math.round(ask * 0.74), joiningSalary(g, p, 0) * 2);
-    expect(counter.result).toBe('countered');
+    expect(counter.result, JSON.stringify((counter as { reason?: string }).reason)).toBe('countered');
     const done = acceptCounter(g, counter.offer!.id);
     expect(done.result).toBe('done');
     expect(p.teamId).toBe(0);
@@ -104,7 +111,7 @@ describe('user bids', () => {
     const g = newGame('stipendio');
     const p = benchPlayer(g, 4);
     const res = makeBid(g, p.id, askingPrice(g, p), Math.round(joiningSalary(g, p, 0) * 0.8));
-    expect(res.result).toBe('salary');
+    expect(res.result, JSON.stringify((res as { reason?: string }).reason)).toBe('salary');
     if (res.result !== 'salary') return;
     expect(acceptCounter(g, res.offer.id, res.salaryAsk).result).toBe('done');
     expect(p.contract.salary).toBe(res.salaryAsk);
@@ -233,4 +240,44 @@ describe('user tools', () => {
     expect(g.meta.marketDay).toBe(before + 1);
     for (const t of g.teams.filter((t) => t.id !== 0)) expect(squadOf(g, t.id).length).toBeLessThanOrEqual(25);
   }, 30_000);
+});
+
+describe('player negotiations', () => {
+  it('concedes gradually: a counter never jumps straight to the hidden limit', () => {
+    const limit = 1_000_000;
+    const first = concede(1_200_000, 300_000, limit, false);
+    expect(first).toBeLessThan(1_200_000);
+    expect(first).toBeGreaterThan(limit);
+    // A serious offer gets a bigger step than a lowball one.
+    expect(concede(1_200_000, 950_000, limit, false)).toBeLessThan(first);
+    // Buyers raising their bid never pass their maximum.
+    expect(concede(800_000, 5_000_000, limit, true)).toBeLessThanOrEqual(limit);
+  });
+
+  it('free agents have a margin below their request and counter lower offers', () => {
+    const g = newGame('svincolati');
+    const p = Object.values(g.players).find((x) => x.teamId === null && !x.retired && x.squad === 'senior')!;
+    const ask = freeAgentAsk(g, p, 2);
+    const low = negotiateFreeAgent(g, p.id, Math.round(ask * 0.8), 2);
+    expect(['salary', 'done']).toContain(low.result);
+    if (low.result === 'salary') {
+      expect(low.salaryAsk).toBeLessThan(ask);
+      expect(low.salaryAsk).toBeGreaterThanOrEqual(low.offer.salaryReserve!);
+      // Accepting the current request signs him, below the original ask.
+      const done = negotiateFreeAgent(g, p.id, low.salaryAsk, 2);
+      expect(done.result).toBe('done');
+    }
+    expect(p.teamId).toBe(0);
+    expect(p.contract.salary).toBeLessThan(ask);
+  });
+
+  it('free agents walk away after lowball offers', () => {
+    const g = newGame('svincolati-bassi');
+    const p = Object.values(g.players).find((x) => x.teamId === null && !x.retired && x.squad === 'senior')!;
+    let last;
+    for (let i = 0; i < 6; i++) last = negotiateFreeAgent(g, p.id, 1000, 2);
+    expect(last).toMatchObject({ result: 'rejected' });
+    expect(negotiateFreeAgent(g, p.id, freeAgentAsk(g, p) * 3, 2)).toMatchObject({ result: 'rejected' });
+    expect(p.teamId).toBeNull();
+  });
 });

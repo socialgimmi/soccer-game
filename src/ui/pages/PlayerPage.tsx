@@ -1,3 +1,4 @@
+import type { GameState } from '../../engine/types';
 import { Star } from 'lucide-react';
 import { useState } from 'react';
 import { sumStats } from '../../engine/league/stats';
@@ -5,7 +6,7 @@ import { loanOut, quickSale, toggleShortlist, toggleTransferList } from '../../e
 import { releasePlayer } from '../../engine/market/transfers';
 import { windowStatus } from '../../engine/market/window';
 import { ageOf, playerOvr } from '../../engine/ratings';
-import { ATTRIBUTE_KEYS, type PlayerSeasonStats } from '../../engine/types';
+import { ATTRIBUTE_GROUPS, type PlayerSeasonStats } from '../../engine/types';
 import { promoteToFirstTeam } from '../../engine/youth/academy';
 import { useGame, useGameStore } from '../../store/gameStore';
 import { FitnessBar, Ovr, RoleBadge, StatusBadges } from '../components/Badges';
@@ -31,7 +32,8 @@ export function PlayerPage({ playerId }: { playerId: number }) {
   const team = p.teamId !== null ? game.teams[p.teamId] : null;
   const mine = p.teamId === userId && !p.loan;
   const window = windowStatus(game);
-  const keys = p.role === 'POR' ? (['diving', 'reflexes', 'physical', 'passing', 'pace'] as const) : ATTRIBUTE_KEYS.filter((k) => k !== 'diving' && k !== 'reflexes');
+  // Goalkeepers: their own skills first; outfield players: no goalkeeping.
+  const attrGroups = p.role === 'POR' ? [...ATTRIBUTE_GROUPS.filter((g) => g.id === 'Portiere'), ...ATTRIBUTE_GROUPS.filter((g) => g.id !== 'Portiere')] : ATTRIBUTE_GROUPS.filter((g) => g.id !== 'Portiere');
   const shortlisted = game.shortlist.includes(p.id);
 
   const groups = new Map<string, PlayerSeasonStats[]>();
@@ -44,8 +46,8 @@ export function PlayerPage({ playerId }: { playerId: number }) {
     .sort((a, b) => b.round - a.round)
     .slice(0, 8);
 
-  const run = async (fn: () => { ok: boolean; message?: string; reason?: string }, okText?: string) => {
-    const r = await mutate(() => fn());
+  const run = async (fn: (g: GameState) => { ok: boolean; message?: string; reason?: string }, okText?: string) => {
+    const r = await mutate((g) => fn(g));
     notify(r.ok ? (okText ?? r.message ?? 'Fatto.') : (r.message ?? r.reason ?? 'Operazione non riuscita.'), r.ok ? 'ok' : 'err');
   };
 
@@ -102,19 +104,19 @@ export function PlayerPage({ playerId }: { playerId: number }) {
               <button className={p.transferListed ? 'btn-gold' : ''} onClick={() => void mutate((g) => toggleTransferList(g, p.id))}>
                 {p.transferListed ? 'Togli dalla lista trasferimenti' : 'Metti in vendita'}
               </button>
-              <button disabled={!window.open} onClick={() => confirm('Cedere subito all’85% del valore?') && void run(() => quickSale(game, p.id))}>
+              <button disabled={!window.open} onClick={() => confirm('Cedere subito all’85% del valore?') && void run((g) => quickSale(g, p.id))}>
                 Vendi subito
               </button>
-              <button disabled={!window.open} onClick={() => void run(() => loanOut(game, p.id))}>
+              <button disabled={!window.open} onClick={() => void run((g) => loanOut(g, p.id))}>
                 Presta
               </button>
-              <button className="btn-danger" onClick={() => confirm('Svincolare il giocatore?') && void run(() => releasePlayer(game, p.id), 'Giocatore svincolato.')}>
+              <button className="btn-danger" onClick={() => confirm('Svincolare il giocatore?') && void run((g) => releasePlayer(g, p.id), 'Giocatore svincolato.')}>
                 Svincola
               </button>
             </>
           )}
           {mine && p.squad === 'youth' && (
-            <button className="btn-primary" onClick={() => void run(() => promoteToFirstTeam(game, p.id), 'Promosso in prima squadra.')}>
+            <button className="btn-primary" onClick={() => void run((g) => promoteToFirstTeam(g, p.id), 'Promosso in prima squadra.')}>
               Promuovi in prima squadra
             </button>
           )}
@@ -125,23 +127,30 @@ export function PlayerPage({ playerId }: { playerId: number }) {
       )}
 
       <div className="grid grid-3">
-        <Card title="Attributi">
+        <Card title="Attributi" data-testid="attributes">
           <table className="compact">
-            <tbody>
-              {keys.map((k) => (
-                <tr key={k}>
-                  <td className="muted">{ATTRIBUTE_LABEL[k]}</td>
-                  <td className="num" style={{ width: 40 }}>
-                    <b>{p.attrs[k]}</b>
-                  </td>
-                  <td style={{ width: '55%' }}>
-                    <span className="bar">
-                      <span className={ratingClass(p.attrs[k])} style={{ width: `${p.attrs[k]}%` }} />
-                    </span>
+            {attrGroups.map((g) => (
+              <tbody key={g.id}>
+                <tr>
+                  <td colSpan={3} className="tiny muted" style={{ textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700, paddingTop: 10 }}>
+                    {g.id}
                   </td>
                 </tr>
-              ))}
-            </tbody>
+                {g.keys.map((k) => (
+                  <tr key={k}>
+                    <td className="muted">{ATTRIBUTE_LABEL[k]}</td>
+                    <td className="num" style={{ width: 40 }}>
+                      <b>{p.attrs[k]}</b>
+                    </td>
+                    <td style={{ width: '55%' }}>
+                      <span className="bar">
+                        <span className={ratingClass(p.attrs[k])} style={{ width: `${p.attrs[k]}%` }} />
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         </Card>
         <Card title="Contratto e condizione">

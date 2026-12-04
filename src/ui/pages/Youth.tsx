@@ -1,7 +1,8 @@
+import type { GameState } from '../../engine/types';
 import { ArrowDown, ArrowUp, GraduationCap, Sprout, UserMinus } from 'lucide-react';
 import { useState } from 'react';
 import { FINANCE, TRAINING, YOUTH } from '../../engine/config';
-import { upgradeYouth } from '../../engine/finance/finance';
+import { upgradeYouth, youthUpgradeCost } from '../../engine/finance/finance';
 import { squadOf, youthOf } from '../../engine/league/game';
 import { ageOf, playerOvr } from '../../engine/ratings';
 import { TRAINING_FOCUSES, type Player, type TrainingFocus } from '../../engine/types';
@@ -25,11 +26,11 @@ export function YouthPage() {
   const season = game.meta.season;
   const academy = youthOf(game, teamId);
   const level = team.finances.youthLevel;
-  const upgradeCost = level < 5 ? FINANCE.youthUpgradeCost[level + 1] : 0;
+  const upgradeCost = level < 5 ? youthUpgradeCost(team) : 0;
   const youngSeniors = mine ? squadOf(game, userId).filter((p) => ageOf(p, season) < YOUTH.graduationAge && !p.loan) : [];
 
-  const act = async (fn: () => { ok: boolean; reason?: string }, okText: string) => {
-    const r = await mutate(() => fn());
+  const act = async (fn: (g: GameState) => { ok: boolean; reason?: string }, okText: string) => {
+    const r = await mutate((g) => fn(g));
     notify(r.ok ? okText : (r.reason ?? 'Operazione non riuscita.'), r.ok ? 'ok' : 'err');
   };
 
@@ -63,10 +64,10 @@ export function YouthPage() {
         label: '',
         render: (p) => (
           <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn-sm btn-primary" onClick={() => void act(() => promoteToFirstTeam(game, p.id), `${p.lastName} promosso in prima squadra.`)}>
+            <button className="btn-sm btn-primary" onClick={() => void act((g) => promoteToFirstTeam(g, p.id), `${p.lastName} promosso in prima squadra.`)}>
               <ArrowUp size={13} /> Promuovi
             </button>
-            <button className="btn-sm btn-danger" onClick={() => confirm(`Svincolare ${p.firstName} ${p.lastName}?`) && void act(() => releaseYouth(game, p.id), `${p.lastName} svincolato.`)}>
+            <button className="btn-sm btn-danger" onClick={() => confirm(`Svincolare ${p.firstName} ${p.lastName}?`) && void act((g) => releaseYouth(g, p.id), `${p.lastName} svincolato.`)}>
               <UserMinus size={13} />
             </button>
           </div>
@@ -115,7 +116,7 @@ export function YouthPage() {
                   className="btn-sm btn-primary"
                   style={{ marginLeft: 6 }}
                   disabled={game.teams[userId].finances.cash < upgradeCost}
-                  onClick={() => void act(() => upgradeYouth(game, userId), `Centro giovanile al livello ${level + 1}.`)}
+                  onClick={() => void act((g) => upgradeYouth(g, userId), `Centro giovanile al livello ${level + 1}.`)}
                   data-testid="upgrade-youth"
                 >
                   <GraduationCap size={13} /> Potenzia a livello {level + 1} ({money(upgradeCost)})
@@ -144,7 +145,7 @@ export function YouthPage() {
                   <PlayerCell game={game} player={p} sub={<span>{ageOf(p, season)} anni</span>} />
                   <Ovr value={playerOvr(p)} />
                   <span className="spacer" />
-                  <button className="btn-sm" onClick={() => void act(() => demoteToAcademy(game, p.id), `${p.lastName} torna nel vivaio.`)}>
+                  <button className="btn-sm" onClick={() => void act((g) => demoteToAcademy(g, p.id), `${p.lastName} torna nel vivaio.`)}>
                     <ArrowDown size={13} /> Al vivaio
                   </button>
                 </div>
