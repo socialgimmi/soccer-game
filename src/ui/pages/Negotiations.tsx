@@ -8,7 +8,7 @@ import { playerOvr } from '../../engine/ratings';
 import type { TransferOffer } from '../../engine/types';
 import { useGame, useGameStore } from '../../store/gameStore';
 import { BidModal } from '../components/BidModal';
-import { Ovr, RoleBadge } from '../components/Badges';
+import { Ovr, PosBadge } from '../components/Badges';
 import { PlayerCell, TeamLink } from '../components/Links';
 import { Card, PageHead } from '../components/Page';
 import { money } from '../format';
@@ -72,7 +72,7 @@ export function NegotiationsPage() {
             const fee = o.status === 'countered' ? (o.counterFee ?? o.fee) : o.fee;
             return (
               <div className="inbox-item" key={o.id} data-testid="incoming-offer">
-                <PlayerCell game={game} player={p} size={44} sub={<RoleBadge role={p.role} />} />
+                <PlayerCell game={game} player={p} size={44} sub={<PosBadge pos={p.position} />} />
                 <Ovr value={playerOvr(p)} />
                 <div className="ii-main">
                   <span className="row">
@@ -101,7 +101,7 @@ export function NegotiationsPage() {
             const p = player(o);
             return (
               <div className="inbox-item" key={o.id} data-testid="proposal">
-                <PlayerCell game={game} player={p} size={44} sub={<RoleBadge role={p.role} />} />
+                <PlayerCell game={game} player={p} size={44} sub={<PosBadge pos={p.position} />} />
                 <Ovr value={playerOvr(p)} />
                 <div className="ii-main">
                   <span className="row">
@@ -135,7 +135,7 @@ export function NegotiationsPage() {
             const p = player(o);
             return (
               <div className="inbox-item" key={o.id}>
-                <PlayerCell game={game} player={p} size={44} sub={<RoleBadge role={p.role} />} />
+                <PlayerCell game={game} player={p} size={44} sub={<PosBadge pos={p.position} />} />
                 <div className="ii-main">
                   <span className="row">
                     <TeamLink team={game.teams[o.sellerId]} size={20} /> {o.note ?? 'risponde'}
@@ -160,7 +160,7 @@ export function NegotiationsPage() {
           <Card title="I tuoi giocatori in vendita" flush>
             {listed.map((p) => (
               <div className="inbox-item" key={p.id}>
-                <PlayerCell game={game} player={p} size={40} sub={<RoleBadge role={p.role} />} />
+                <PlayerCell game={game} player={p} size={40} sub={<PosBadge pos={p.position} />} />
                 <Ovr value={playerOvr(p)} />
                 <span className="ii-main muted small">Valore {money(p.value)}</span>
                 <div className="row">

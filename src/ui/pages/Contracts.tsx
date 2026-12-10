@@ -6,9 +6,9 @@ import { negotiationMood } from '../../engine/market/negotiation';
 import { MoodBadge } from '../components/BidModal';
 import { releasePlayer } from '../../engine/market/transfers';
 import { ageOf, playerOvr } from '../../engine/ratings';
-import type { Player } from '../../engine/types';
+import { POSITIONS, type Player } from '../../engine/types';
 import { useGame, useGameStore } from '../../store/gameStore';
-import { Ovr, RoleBadge } from '../components/Badges';
+import { Ovr, PosBadge } from '../components/Badges';
 import { PlayerCell } from '../components/Links';
 import { Card, PageHead } from '../components/Page';
 import { SortableTable } from '../components/SortableTable';
@@ -43,7 +43,7 @@ function RenewalRow({ p }: { p: Player }) {
         <PlayerCell game={game} player={p} sub={<span>{ageOf(p, season)} anni</span>} />
       </td>
       <td>
-        <RoleBadge role={p.role} />
+        <PosBadge pos={p.position} />
       </td>
       <td className="num">
         <Ovr value={playerOvr(p)} />
@@ -159,8 +159,8 @@ export function ContractsPage() {
               {
                 key: 'role',
                 label: 'Ruolo',
-                sort: (p) => p.role,
-                render: (p) => <RoleBadge role={p.role} />,
+                sort: (p) => POSITIONS.indexOf(p.position),
+                render: (p) => <PosBadge pos={p.position} />,
               },
               {
                 key: 'age',

@@ -5,6 +5,7 @@ import { generateSquad, generateWorld } from '../engine/generator/world';
 import { sideFromTactics } from '../engine/match/prepare';
 import { simulateMatch, type MatchSideInput } from '../engine/match/simulate';
 import { Rng } from '../engine/rng';
+import { positionFit } from '../engine/positions';
 import type { FormationId, MatchResult, Player } from '../engine/types';
 
 const SEASON = 2027;
@@ -43,8 +44,8 @@ describe('lineup AI', () => {
       expect(new Set(lineup).size).toBe(11);
       const gk = squad.find((p) => p.id === lineup[0])!;
       expect(gk.role).toBe('POR');
-      // Players mostly play in their natural role.
-      const natural = lineup.filter((id, i) => squad.find((p) => p.id === id)!.role === FORMATIONS[f][i].role);
+      // Players mostly play in (or close to) their natural position.
+      const natural = lineup.filter((id, i) => positionFit(squad.find((p) => p.id === id)!, FORMATIONS[f][i].pos) >= 0.9);
       expect(natural.length).toBeGreaterThanOrEqual(9);
     }
   });
@@ -131,18 +132,18 @@ describe('simulateMatch', () => {
   });
 
   /**
-   * Statistical test from the spec: 2000 matches between equivalent teams.
+   * Statistical test from the spec: 4000 matches between equivalent teams.
    * To be representative it uses 10 different squads (strength 62-78), each
-   * playing 200 matches against an exact copy of itself.
+   * playing 400 matches against an exact copy of itself.
    * Targets: 2.5-2.8 goals per match, ~25% draws, 40-45% home wins.
    * If this fails after changing config.ts, retune MATCH (see README).
    */
-  it('produces realistic results between equivalent teams (2000 matches)', () => {
+  it('produces realistic results between equivalent teams (4000 matches)', () => {
     const results: MatchResult[] = [];
     for (let s = 0; s < 10; s++) {
       const a = makeSquad(`eq-${s}`, 1, 62 + s * 1.8, 1);
       const b = cloneSquad(a, 2, 10_000);
-      results.push(...simulateMany(side(a, 1, '4-4-2'), side(b, 2, '4-4-2'), 200, `stats-${s}`));
+      results.push(...simulateMany(side(a, 1, '4-4-2'), side(b, 2, '4-4-2'), 400, `stats-${s}`));
     }
     const n = results.length;
     const goals = results.reduce((s, m) => s + m.homeGoals + m.awayGoals, 0) / n;

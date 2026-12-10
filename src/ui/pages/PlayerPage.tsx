@@ -8,10 +8,12 @@ import { loanOut, quickSale, toggleShortlist, toggleTransferList } from '../../e
 import { releasePlayer } from '../../engine/market/transfers';
 import { windowStatus } from '../../engine/market/window';
 import { ageOf, playerOvr } from '../../engine/ratings';
-import { ATTRIBUTE_GROUPS, type PlayerSeasonStats } from '../../engine/types';
+import { ATTRIBUTE_GROUPS, POSITIONS, type PlayerSeasonStats } from '../../engine/types';
+import { positionRating } from '../../engine/ai/lineup';
+import { POSITION_LABEL, POSITION_NAME, positionFit } from '../../engine/positions';
 import { promoteToFirstTeam } from '../../engine/youth/academy';
 import { useGame, useGameStore } from '../../store/gameStore';
-import { FitnessBar, Ovr, RoleBadge, StatusBadges } from '../components/Badges';
+import { FitnessBar, Ovr, PosBadge, StatusBadges } from '../components/Badges';
 import { BidModal } from '../components/BidModal';
 import { LineChart } from '../components/Charts';
 import { Face } from '../components/Face';
@@ -19,7 +21,7 @@ import { Flag } from '../components/Flag';
 import { TeamLink } from '../components/Links';
 import { Card } from '../components/Page';
 import { PotentialCell } from '../components/RosterTable';
-import { ATTRIBUTE_LABEL, ROLE_LABEL, money, ratingClass, regionName, seasonLabel } from '../format';
+import { ATTRIBUTE_LABEL, money, ratingClass, regionName, seasonLabel } from '../format';
 import { href } from '../router';
 
 export function PlayerPage({ playerId }: { playerId: number }) {
@@ -28,6 +30,9 @@ export function PlayerPage({ playerId }: { playerId: number }) {
   const [bid, setBid] = useState(false);
   const p = game.players[playerId];
   if (!p) return <p>Giocatore non trovato.</p>;
+  const positionRows = POSITIONS.filter((pos) => (p.position === 'GK') === (pos === 'GK'))
+    .map((pos) => ({ pos, fit: positionFit(p, pos), rating: Math.round(positionRating(p, pos)) }))
+    .sort((a, b) => b.rating - a.rating);
   const season = game.meta.season;
   const userId = game.meta.userTeamId;
   const ovr = playerOvr(p);
@@ -69,7 +74,9 @@ export function PlayerPage({ playerId }: { playerId: number }) {
         <Face player={p} season={season} colors={team?.colors} size={120} />
         <div>
           <div className="row tiny" style={{ letterSpacing: '0.1em', textTransform: 'uppercase', fontWeight: 700, opacity: 0.85 }}>
-            <RoleBadge role={p.role} /> {ROLE_LABEL[p.role]} {p.squad === 'youth' && '· Vivaio'}
+            <PosBadge pos={p.position} /> {POSITION_NAME[p.position]}
+            {p.altPositions && p.altPositions.length > 0 && ` · anche ${p.altPositions.map((a) => POSITION_LABEL[a]).join(', ')}`}{' '}
+            {p.squad === 'youth' && '· Vivaio'}
           </div>
           <h1>
             {p.firstName} {p.lastName}
@@ -189,9 +196,33 @@ export function PlayerPage({ playerId }: { playerId: number }) {
             <dd>{p.yellowAccum}</dd>
           </dl>
         </Card>
-        <Card title="Andamento OVR">
-          <LineChart points={evolution} format={(v) => `OVR ${v}`} height={170} />
-        </Card>
+        <div className="stack">
+          <Card title="Andamento OVR">
+            <LineChart points={evolution} format={(v) => `OVR ${v}`} height={170} />
+          </Card>
+          <Card title="Rendimento per posizione" flush>
+            <div className="table-wrap">
+              <table className="compact" data-testid="position-ratings">
+                <tbody>
+                  {positionRows.map((r) => (
+                    <tr key={r.pos}>
+                      <td>
+                        <PosBadge pos={r.pos} /> <span className="small">{POSITION_NAME[r.pos]}</span>
+                      </td>
+                      <td className="small muted">{r.pos === p.position ? 'Naturale' : p.altPositions?.includes(r.pos) ? 'Alternativa' : r.fit < 0.9 ? 'Fuori ruolo' : 'Adattabile'}</td>
+                      <td className="num">
+                        <Ovr value={r.rating} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="small muted" style={{ padding: '8px 16px 0' }}>
+              Gli attributi pesano in modo diverso in ogni posizione; fuori dalle sue posizioni il giocatore rende meno.
+            </p>
+          </Card>
+        </div>
       </div>
 
       <div className="grid grid-2" style={{ marginTop: 16 }}>

@@ -6,7 +6,7 @@ import { REGION_BY_ID } from '../engine/generator/regions';
 import { generateWorld } from '../engine/generator/world';
 import { ageOf, computeOvr, marketValue, playerOvr, salaryDemand } from '../engine/ratings';
 import { Rng } from '../engine/rng';
-import { ATTRIBUTE_KEYS, ROLES, type Player } from '../engine/types';
+import { ATTRIBUTE_KEYS, POSITIONS, ROLES, type Player } from '../engine/types';
 
 const world = generateWorld('test-seed');
 const all = Object.values(world.players);
@@ -160,12 +160,12 @@ describe('generateWorld', () => {
 });
 
 describe('player ratings', () => {
-  it('hits the target OVR for every role', () => {
+  it('hits the target OVR for every position', () => {
     const rng = Rng.fromSeed('attrs');
-    for (const role of ROLES) {
+    for (const pos of POSITIONS) {
       for (const target of [40, 60, 75, 88]) {
-        const attrs = generateAttributes(rng, role, target);
-        expect(Math.abs(computeOvr(attrs, role) - target)).toBeLessThanOrEqual(1);
+        const attrs = generateAttributes(rng, pos, target);
+        expect(Math.abs(computeOvr(attrs, pos) - target)).toBeLessThanOrEqual(1);
       }
     }
   });
@@ -174,8 +174,8 @@ describe('player ratings', () => {
     const rng = Rng.fromSeed('roles');
     const gk = generatePlayer(rng, { id: 1, role: 'POR', age: 27, targetOvr: 75, season: 2027, teamId: null });
     const fw = generatePlayer(rng, { id: 2, role: 'ATT', age: 27, targetOvr: 75, season: 2027, teamId: null });
-    expect(computeOvr(gk.attrs, 'ATT')).toBeLessThan(50);
-    expect(computeOvr(fw.attrs, 'POR')).toBeLessThan(35);
+    expect(computeOvr(gk.attrs, 'ST')).toBeLessThan(50);
+    expect(computeOvr(fw.attrs, 'GK')).toBeLessThan(35);
     expect(gk.attrs.reflexes).toBeGreaterThan(gk.attrs.finishing + 25);
     expect(fw.attrs.finishing).toBeGreaterThan(fw.attrs.tackling + 20);
   });

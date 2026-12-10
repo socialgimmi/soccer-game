@@ -17,7 +17,8 @@
  */
 
 import { fitnessFactor } from '../ai/lineup';
-import { INJURIES, MATCH, ROLE_FIT, UNIT_WEIGHTS } from '../config';
+import { INJURIES, MATCH, UNIT_WEIGHTS } from '../config';
+import { positionFit } from '../positions';
 import { FORMATIONS, FORMATION_STYLE } from '../formations';
 import { assistSkill, computeOvr, goalkeeping, penaltySkill, shotSkill } from '../ratings';
 import type { Rng } from '../rng';
@@ -27,6 +28,7 @@ import type {
   MatchResult,
   Player,
   PlayerMatchLine,
+  Position,
   Role,
   TeamMatchStats,
 } from '../types';
@@ -61,6 +63,8 @@ export interface MatchContext {
 export interface OnPitch {
   p: Player;
   role: Role;
+  /** Position of the slot he plays in (his rating and fit depend on it). */
+  pos: Position;
   energy: number;
   yellow: boolean;
   line: PlayerMatchLine;
@@ -111,7 +115,7 @@ export function keeperSkill(p: Player): number {
 }
 
 function effectiveFactor(o: OnPitch): number {
-  return ROLE_FIT[o.p.role][o.role] * fitnessFactor(o.energy);
+  return positionFit(o.p, o.pos) * fitnessFactor(o.energy);
 }
 
 export function computeUnits(onPitch: OnPitch[], formation: FormationId, boost?: UnitBoost): Units {
@@ -125,9 +129,9 @@ export function computeUnits(onPitch: OnPitch[], formation: FormationId, boost?:
       keeper = keeperSkill(o.p) * f;
       continue;
     }
-    // Every unit uses the player's rating in his slot role, so all units are
-    // on the same OVR-like scale whatever the formation.
-    const rating = computeOvr(o.p.attrs, o.role) * f;
+    // Every unit uses the player's rating in his slot's position, so all units
+    // are on the same OVR-like scale whatever the formation.
+    const rating = computeOvr(o.p.attrs, o.pos) * f;
     const w = UNIT_WEIGHTS[o.role];
     attack += w.attack * rating;
     midfield += w.midfield * rating;
@@ -145,11 +149,12 @@ export function computeUnits(onPitch: OnPitch[], formation: FormationId, boost?:
   };
 }
 
-export function newLine(p: Player, teamId: number, role: Role, started: boolean): PlayerMatchLine {
+export function newLine(p: Player, teamId: number, role: Role, started: boolean, pos?: Position): PlayerMatchLine {
   return {
     playerId: p.id,
     teamId,
     role,
+    ...(pos ? { pos } : {}),
     started,
     minutes: 0,
     goals: 0,
@@ -173,9 +178,9 @@ function buildSide(input: MatchSideInput, isHome: boolean, rng: Rng): Side {
   const lines: PlayerMatchLine[] = [];
   input.lineup.forEach((p, i) => {
     if (!p) return;
-    const line = newLine(p, input.teamId, slots[i].role, true);
+    const line = newLine(p, input.teamId, slots[i].role, true, slots[i].pos);
     lines.push(line);
-    onPitch.push({ p, role: slots[i].role, energy: p.fitness, yellow: false, line });
+    onPitch.push({ p, role: slots[i].role, pos: slots[i].pos, energy: p.fitness, yellow: false, line });
   });
   const nPlanned = rng.int(MATCH.plannedSubs[0], MATCH.plannedSubs[1]);
   const plannedSubs = Array.from({ length: nPlanned }, () => rng.int(MATCH.subMinuteRange[0], MATCH.subMinuteRange[1])).sort(
@@ -234,13 +239,13 @@ export function simulateMatch(
     for (const o of other.onPitch) o.line.goalsConceded++;
   };
 
-  /** Best bench player for a slot role, removing him from the bench. */
-  const takeFromBench = (side: Side, role: Role): Player | null => {
+  /** Best bench player for a slot position, removing him from the bench. */
+  const takeFromBench = (side: Side, pos: Position): Player | null => {
     if (side.bench.length === 0 || side.subsUsed >= MATCH.maxSubs) return null;
     let best = 0;
     let bestR = -1;
     side.bench.forEach((p, i) => {
-      const r = computeOvr(p.attrs, role) * ROLE_FIT[p.role][role] * fitnessFactor(p.fitness);
+      const r = computeOvr(p.attrs, pos) * positionFit(p, pos) * fitnessFactor(p.fitness);
       if (r > bestR) {
         bestR = r;
         best = i;
@@ -251,9 +256,9 @@ export function simulateMatch(
 
   const substitute = (side: Side, out: OnPitch, incoming: Player) => {
     const idx = side.onPitch.indexOf(out);
-    const line = newLine(incoming, side.teamId, out.role, false);
+    const line = newLine(incoming, side.teamId, out.role, false, out.pos);
     side.lines.push(line);
-    side.onPitch[idx] = { p: incoming, role: out.role, energy: incoming.fitness, yellow: false, line };
+    side.onPitch[idx] = { p: incoming, role: out.role, pos: out.pos, energy: incoming.fitness, yellow: false, line };
     side.subsUsed++;
     push({ type: 'sub', teamId: side.teamId, playerId: out.p.id, otherPlayerId: incoming.id });
   };
@@ -269,14 +274,15 @@ export function simulateMatch(
         const victim = outfield.reduce((a, b) => (b.energy < a.energy ? b : a));
         side.bench.splice(side.bench.indexOf(gk), 1);
         const idx = side.onPitch.indexOf(victim);
-        const line = newLine(gk, side.teamId, 'POR', false);
+        const line = newLine(gk, side.teamId, 'POR', false, 'GK');
         side.lines.push(line);
-        side.onPitch[idx] = { p: gk, role: 'POR', energy: gk.fitness, yellow: false, line };
+        side.onPitch[idx] = { p: gk, role: 'POR', pos: 'GK', energy: gk.fitness, yellow: false, line };
         side.subsUsed++;
         push({ type: 'sub', teamId: side.teamId, playerId: victim.p.id, otherPlayerId: gk.id });
       } else if (side.onPitch.length > 0) {
         const stand = side.onPitch.reduce((a, b) => (keeperSkill(b.p) > keeperSkill(a.p) ? b : a));
         stand.role = 'POR';
+        stand.pos = 'GK';
       }
     }
   };
@@ -315,7 +321,7 @@ export function simulateMatch(
 
     const shooter = rng.weighted(
       outfield,
-      (o) => MATCH.shooterWeight[o.role] * Math.pow(shotSkill(o.p.attrs) / 60, 2),
+      (o) => MATCH.shooterWeight[o.pos] * Math.pow(shotSkill(o.p.attrs) / 60, MATCH.shooterSkillPower),
     );
     shooter.line.shots++;
     const shooting = shotSkill(shooter.p.attrs) * fitnessFactor(shooter.energy);
@@ -339,7 +345,7 @@ export function simulateMatch(
       let assistId: number | undefined;
       const mates = outfield.filter((o) => o !== shooter);
       if (mates.length > 0 && rng.chance(MATCH.assistShare)) {
-        const a = rng.weighted(mates, (o) => MATCH.assistWeight[o.role] * assistSkill(o.p.attrs));
+        const a = rng.weighted(mates, (o) => MATCH.assistWeight[o.pos] * assistSkill(o.p.attrs));
         a.line.assists++;
         assistId = a.p.id;
       }
@@ -383,7 +389,7 @@ export function simulateMatch(
     if (n === 0 || !rng.chance((MATCH.injuryPer90 * side.injuryFactor * n) / 90)) return;
     const o = rng.pick(side.onPitch);
     push({ type: 'injury', teamId: side.teamId, playerId: o.p.id, injury: pickInjury(rng) });
-    const incoming = takeFromBench(side, o.role);
+    const incoming = takeFromBench(side, o.pos);
     if (incoming) substitute(side, o, incoming);
     else removePlayer(side, o);
   };
@@ -399,7 +405,7 @@ export function simulateMatch(
         const sb = b.energy - (b.yellow ? 8 : 0);
         return sb < sa ? b : a;
       });
-      const incoming = takeFromBench(side, out.role);
+      const incoming = takeFromBench(side, out.pos);
       if (!incoming) return;
       substitute(side, out, incoming);
     }

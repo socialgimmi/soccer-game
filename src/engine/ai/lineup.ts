@@ -1,7 +1,8 @@
-import { LINEUP, ROLE_FIT } from '../config';
+import { LINEUP } from '../config';
 import { FORMATIONS, FORMATION_IDS } from '../formations';
+import { positionFit } from '../positions';
 import { computeOvr } from '../ratings';
-import type { FormationId, Player, Role, Tactics } from '../types';
+import { POSITIONS, type FormationId, type Player, type Position, type Tactics } from '../types';
 
 export function isAvailable(p: Player): boolean {
   return !p.retired && p.injury === null && p.suspension === 0 && !p.intlAway;
@@ -12,14 +13,18 @@ export function fitnessFactor(fitness: number): number {
   return 1 - (LINEUP.fitnessImpact * (100 - Math.max(0, Math.min(100, fitness)))) / 100;
 }
 
-/** Rating of a player in a slot of the given role, without fitness. */
-export function roleRating(p: Player, slotRole: Role): number {
-  return computeOvr(p.attrs, slotRole) * ROLE_FIT[p.role][slotRole];
+/**
+ * Rating of a player in a slot of the given position, without fitness: the
+ * OVR his attributes give in that position, times his fit for it (1 in his
+ * natural position, a little less in a learned one, more out of position).
+ */
+export function positionRating(p: Player, pos: Position): number {
+  return computeOvr(p.attrs, pos) * positionFit(p, pos);
 }
 
-/** Rating of a player in a slot of the given role, including fitness. */
-export function slotRating(p: Player, slotRole: Role): number {
-  return roleRating(p, slotRole) * fitnessFactor(p.fitness);
+/** Rating of a player in a slot of the given position, including fitness. */
+export function slotRating(p: Player, pos: Position): number {
+  return positionRating(p, pos) * fitnessFactor(p.fitness);
 }
 
 export interface LineupChoice {
@@ -34,22 +39,21 @@ export interface LineupChoice {
  * (slot, player) pair. Good enough and fast; goalkeepers win the POR slot
  * because of the role-fit penalty on everyone else.
  */
-/** Ratings of each available player in each role, and players sorted by role (computed once per lineup choice). */
+/** Ratings of each available player in each position, and players sorted by position (computed once per lineup choice). */
 interface RatingCache {
-  get(id: number): Record<Role, number> | undefined;
-  byRole?: Record<Role, Player[]>;
+  get(id: number): Record<Position, number> | undefined;
+  byPos?: Record<Position, Player[]>;
 }
 
 function ratingsFor(available: Player[], previous?: ReadonlySet<number>): RatingCache {
-  const cache = new Map<number, Record<Role, number>>() as Map<number, Record<Role, number>> & { byRole?: Record<Role, Player[]> };
+  const cache = new Map<number, Record<Position, number>>() as Map<number, Record<Position, number>> & {
+    byPos?: Record<Position, Player[]>;
+  };
   for (const p of available) {
     const bonus = previous?.has(p.id) ? 1 + LINEUP.continuityBonus : 1;
-    cache.set(p.id, {
-      POR: slotRating(p, 'POR') * bonus,
-      DIF: slotRating(p, 'DIF') * bonus,
-      CEN: slotRating(p, 'CEN') * bonus,
-      ATT: slotRating(p, 'ATT') * bonus,
-    });
+    const r = {} as Record<Position, number>;
+    for (const pos of POSITIONS) r[pos] = slotRating(p, pos) * bonus;
+    cache.set(p.id, r);
   }
   return cache;
 }
@@ -58,18 +62,18 @@ export function pickLineup(formation: FormationId, squad: Player[], previous?: R
   const slots = FORMATIONS[formation];
   const available = squad.filter(isAvailable);
   const ratings = cache ?? ratingsFor(available, previous);
-  // Players sorted by rating for each role (equivalent to sorting all
+  // Players sorted by rating for each position (equivalent to sorting all
   // (slot, player) pairs, but much cheaper): then repeatedly fill the slot
   // whose best unused candidate is the strongest.
-  let byRole = ratings.byRole;
-  if (!byRole) {
-    byRole = {} as Record<Role, Player[]>;
-    for (const role of ['POR', 'DIF', 'CEN', 'ATT'] as Role[]) {
-      byRole[role] = [...available].sort((x, y) => ratings.get(y.id)![role] - ratings.get(x.id)![role] || x.id - y.id);
+  let byPos = ratings.byPos;
+  if (!byPos) {
+    byPos = {} as Record<Position, Player[]>;
+    for (const pos of POSITIONS) {
+      byPos[pos] = [...available].sort((x, y) => ratings.get(y.id)![pos] - ratings.get(x.id)![pos] || x.id - y.id);
     }
-    ratings.byRole = byRole;
+    ratings.byPos = byPos;
   }
-  const lists = byRole;
+  const lists = byPos;
   const lineup: (number | null)[] = slots.map(() => null);
   const used = new Set<number>();
   const cursor = slots.map(() => 0);
@@ -80,11 +84,11 @@ export function pickLineup(formation: FormationId, squad: Player[], previous?: R
     let bestR = -Infinity;
     slots.forEach((s, slot) => {
       if (lineup[slot] !== null) return;
-      const list = lists[s.role];
+      const list = lists[s.pos];
       while (cursor[slot] < list.length && used.has(list[cursor[slot]].id)) cursor[slot]++;
       const cand = list[cursor[slot]];
       if (!cand) return;
-      const r = ratings.get(cand.id)![s.role];
+      const r = ratings.get(cand.id)![s.pos];
       if (r > bestR || (r === bestR && bestPlayer !== null && cand.id < bestPlayer.id)) {
         bestR = r;
         bestSlot = slot;
@@ -104,7 +108,7 @@ export function pickBench(squad: Player[], lineup: (number | null)[]): number[] 
   const starters = new Set(lineup.filter((id): id is number => id !== null));
   const rest = squad
     .filter((p) => isAvailable(p) && !starters.has(p.id))
-    .sort((a, b) => slotRating(b, b.role) - slotRating(a, a.role) || a.id - b.id);
+    .sort((a, b) => slotRating(b, b.position) - slotRating(a, a.position) || a.id - b.id);
   const bench: Player[] = [];
   const gk = rest.find((p) => p.role === 'POR');
   if (gk) bench.push(gk);
@@ -182,7 +186,7 @@ export function repairTactics(tactics: Tactics, squad: Player[]): Tactics {
     if (lineup[i] !== null) return;
     const candidates = squad.filter((p) => isAvailable(p) && !used.has(p.id));
     if (candidates.length === 0) return;
-    const best = candidates.reduce((a, b) => (slotRating(b, s.role) > slotRating(a, s.role) ? b : a));
+    const best = candidates.reduce((a, b) => (slotRating(b, s.pos) > slotRating(a, s.pos) ? b : a));
     lineup[i] = best.id;
     used.add(best.id);
   });

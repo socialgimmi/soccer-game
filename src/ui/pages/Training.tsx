@@ -6,7 +6,7 @@ import { ageOf, playerOvr } from '../../engine/ratings';
 import { familiarity, setTeamTraining, teamTraining } from '../../engine/training/training';
 import { TEAM_TRAINING_FOCUSES, TRAINING_INTENSITIES, type TeamTrainingFocus, type TrainingIntensity } from '../../engine/types';
 import { useGame, useGameStore } from '../../store/gameStore';
-import { FitnessBar, Ovr, RoleBadge, StatusBadges } from '../components/Badges';
+import { FitnessBar, Ovr, PosBadge, StatusBadges } from '../components/Badges';
 import { PlayerCell } from '../components/Links';
 import { Card, PageHead } from '../components/Page';
 import { ATTRIBUTE_LABEL } from '../format';
@@ -143,7 +143,7 @@ export function TrainingPage() {
                     <PlayerCell game={game} player={p} size={28} />
                   </td>
                   <td>
-                    <RoleBadge role={p.role} />
+                    <PosBadge pos={p.position} />
                   </td>
                   <td className="num">
                     <Ovr value={playerOvr(p)} />

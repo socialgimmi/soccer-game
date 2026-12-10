@@ -12,7 +12,10 @@ import { clubPayroll } from '../finance/finance';
 import { squadOf } from '../league/game';
 import { ageOf, playerOvr, roundMoney } from '../ratings';
 import type { Rng } from '../rng';
-import { ROLES, type GameState, type Player, type Role } from '../types';
+import { ROLES, type GameState, type Player, type Position, type Role } from '../types';
+import { positionRating } from '../ai/lineup';
+import { FORMATIONS } from '../formations';
+import { neededPosition, positionFit } from '../positions';
 import { LEAGUE_BY_ID } from '../leagues/leagues';
 import { addOffer, askingPrice, buyerMax, expireOffers, loanFee } from './negotiation';
 import { canAfford, canLetGo, joiningSalary, transferPlayer } from './transfers';
@@ -45,6 +48,25 @@ export function weakestRole(squad: Player[]): { role: Role; target: number } {
     if (!best || gap < best.gap) best = { role: r, gap, weakest };
   }
   return { role: best!.role, target: best!.weakest + TRANSFERS.cpuUpgradeMargin };
+}
+
+/**
+ * The weakest slot of a team's formation: the position whose starter rates
+ * lowest there (an empty slot counts as 0). Proposals to the user target it.
+ */
+export function weakestSlot(state: GameState, teamId: number): { pos: Position; target: number } {
+  const team = state.teams[teamId];
+  const slots = FORMATIONS[team.tactics.formation];
+  let best: { pos: Position; rating: number } | null = null;
+  slots.forEach((s, i) => {
+    if (s.pos === 'GK') return;
+    const id = team.tactics.lineup[i];
+    const p = id === null || id === undefined ? undefined : state.players[id];
+    const rating = p && p.teamId === teamId ? positionRating(p, s.pos) : 0;
+    if (!best || rating < best.rating) best = { pos: s.pos, rating };
+  });
+  const b = best as { pos: Position; rating: number } | null;
+  return { pos: b?.pos ?? 'CM', target: Math.round((b?.rating ?? 0) + TRANSFERS.cpuUpgradeMargin) };
 }
 
 /** Puts CPU surplus players on the transfer list (and takes back key players). */
@@ -128,10 +150,17 @@ export function cpuMarketDay(state: GameState, rng: Rng): MarketDayReport {
       .filter(({ p }) => state.teams[p.teamId!].reputation - team.reputation <= 30);
     if (window.length === 0) continue;
     const country = countryOf(team.id);
+    // Within the role, the club looks above all for the position it is shortest of.
+    const wanted = neededPosition(squad, role);
+    const posWeight = (p: Player) => (p.position === wanted ? 3 : p.altPositions?.includes(wanted) ? 2 : 1);
     const sample = rng
       .shuffle(window)
       .slice(0, 30)
-      .map(({ p, ovr }) => ({ p, ovr, w: (countryOf(p.teamId!) === country ? 3 : 1) * (p.teamId === team.id ? 0 : 1) * (p.transferListed ? MARKET.listedInterest : 1) }));
+      .map(({ p, ovr }) => ({
+        p,
+        ovr,
+        w: (countryOf(p.teamId!) === country ? 3 : 1) * (p.teamId === team.id ? 0 : 1) * (p.transferListed ? MARKET.listedInterest : 1) * posWeight(p),
+      }));
     // The player he replaces goes on the transfer list: his wages count as freed.
     const replaced = squad.filter((p) => p.role === role && !p.loan).sort((a, b) => playerOvr(a) - playerOvr(b))[0];
     const freed = replaced ? replaced.contract.salary : 0;
@@ -216,18 +245,18 @@ export function cpuMarketDay(state: GameState, rng: Rng): MarketDayReport {
 
   // A CPU club proposes one of its players to the user.
   if (rng.chance(MARKET.proposalChance)) {
-    const userSquad = squadOf(state, userId);
-    const need = weakestRole(userSquad);
+    // A player for the weakest position of the user's formation (or one who can play there).
+    const need = weakestSlot(state, userId);
     const offers = pool.filter(
       (p) =>
         p.teamId !== userId &&
         p.transferListed &&
         !pending.has(`${userId}:${p.id}`) &&
-        (p.role === need.role || rng.chance(0.3)) &&
-        playerOvr(p) >= need.target - 6,
+        (positionFit(p, need.pos) >= 0.9 || rng.chance(0.3)) &&
+        positionRating(p, need.pos) >= need.target - 6,
     );
     if (offers.length > 0) {
-      const p = rng.pick(offers.sort((a, b) => playerOvr(b) - playerOvr(a)).slice(0, 6));
+      const p = rng.pick(offers.sort((a, b) => positionRating(b, need.pos) - positionRating(a, need.pos)).slice(0, 6));
       addOffer(state, {
         kind: 'transfer',
         playerId: p.id,

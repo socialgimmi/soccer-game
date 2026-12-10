@@ -5,6 +5,7 @@ import { boardWageBudget, initialFinances } from '../finance/finance';
 import { makeYouthPlayer } from '../youth/intake';
 import { FORMATIONS } from '../formations';
 import { roundMoney } from '../ratings';
+import { squadPosition } from '../positions';
 import { Rng } from '../rng';
 import { ROLES, type Player, type Role, type Team } from '../types';
 import { generatePlayer, randomAge } from './player';
@@ -87,7 +88,7 @@ export function generateSquad(
         // Veterans tend to have declined.
         target -= Math.max(0, age - 31) * 1.2;
       }
-      players.push(generatePlayer(rng, { id: nextId(), role, age, targetOvr: target, season, teamId, ...ctx }));
+      players.push(generatePlayer(rng, { id: nextId(), role, position: squadPosition(role, i), age, targetOvr: target, season, teamId, ...ctx }));
     }
   }
   return players;

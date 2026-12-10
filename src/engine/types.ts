@@ -18,6 +18,16 @@ import type { RngState } from './rng';
 export type Role = 'POR' | 'DIF' | 'CEN' | 'ATT';
 export const ROLES: readonly Role[] = ['POR', 'DIF', 'CEN', 'ATT'];
 
+/**
+ * Playing position (finer than Role). Internal ids are English to avoid
+ * clashes with Role names; Italian labels live in positions.ts:
+ * GK portiere, LB/RB terzini, CB difensore centrale, DM centrocampista
+ * difensivo, CM centrocampista centrale, AM centrocampista offensivo,
+ * LW/RW ali, ST centravanti.
+ */
+export type Position = 'GK' | 'LB' | 'CB' | 'RB' | 'DM' | 'CM' | 'AM' | 'LW' | 'RW' | 'ST';
+export const POSITIONS: readonly Position[] = ['GK', 'LB', 'CB', 'RB', 'DM', 'CM', 'AM', 'LW', 'RW', 'ST'];
+
 export type AttributeKey =
   // Fisici
   | 'pace' // velocità
@@ -143,7 +153,12 @@ export interface Player {
   /** Fictional nationality (see generator/regions.ts). */
   regionId: string;
   birthYear: number;
+  /** Macro role (always the role of `position`). */
   role: Role;
+  /** Natural playing position. */
+  position: Position;
+  /** Other positions he can play almost as well (0-2). */
+  altPositions?: Position[];
   attrs: Attributes;
   /** Hidden: the OVR the player can reach at his peak. Never shown in the UI. */
   potential: number;
@@ -466,6 +481,8 @@ export interface PlayerMatchLine {
   teamId: number;
   /** Role of the slot he played in (his first slot if moved). */
   role: Role;
+  /** Position of that slot. */
+  pos?: Position;
   started: boolean;
   minutes: number;
   goals: number;

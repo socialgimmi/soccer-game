@@ -6,7 +6,7 @@
  * or leave.
  */
 
-import { GENERATION, OVR_WEIGHTS, TRAINING, TRANSFERS, YOUTH } from '../config';
+import { GENERATION, POSITION_WEIGHTS, TRAINING, TRANSFERS, YOUTH } from '../config';
 import { leagueContext } from '../generator/world';
 import { playerEcon, wageFactor } from '../leagues/economy';
 import { LEAGUE_BY_ID } from '../leagues/leagues';
@@ -41,7 +41,7 @@ export function trainPlayer(p: Player, youthLevel: number, season: number, sessi
   const age = ageOf(p, season);
   const planned = (expectedChange(before, p.potential, age + 1) / sessionsPerSeason) * TRAINING.levelGrowth[youthLevel];
   const focus = p.trainingFocus ?? defaultFocus(p);
-  const weights = OVR_WEIGHTS[p.role];
+  const weights = POSITION_WEIGHTS[p.position];
   let wsum = 0;
   for (const k of ATTRIBUTE_KEYS) wsum += weights[k] ?? 0;
   const raw = { ...p.attrs };
@@ -50,7 +50,7 @@ export function trainPlayer(p: Player, youthLevel: number, season: number, sessi
   }
   // Fractions accumulate through rounding noise; keep integers.
   for (const k of ATTRIBUTE_KEYS) p.attrs[k] = clampRating(raw[k]);
-  const after = computeOvr(p.attrs, p.role);
+  const after = computeOvr(p.attrs, p.position);
   p.potential = Math.min(95, Math.max(p.potential, after));
   return after - before;
 }

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { GameState, MatchEvent, MatchResult, PlayerMatchLine } from '../../engine/types';
 import { EURO_BY_ID, isEuroComp } from '../../engine/europe/europe';
 import { useGame } from '../../store/gameStore';
-import { RoleBadge } from '../components/Badges';
+import { PosBadge, RoleBadge } from '../components/Badges';
 import { Crest } from '../components/Crest';
 import { PlayerCell, PlayerLink, TeamLink } from '../components/Links';
 import { Card } from '../components/Page';
@@ -266,7 +266,7 @@ function LinesTable({ game, lines }: { game: GameState; lines: PlayerMatchLine[]
                   {l.red > 0 && ' 🟥'}
                 </td>
                 <td>
-                  <RoleBadge role={l.role} />
+                  {l.pos ? <PosBadge pos={l.pos} /> : <RoleBadge role={l.role} />}
                 </td>
                 <td className="num">{l.minutes}</td>
                 <td className="num">{l.goals || ''}</td>

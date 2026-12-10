@@ -7,7 +7,7 @@
  * `npm test`: the statistical test checks that results stay realistic.
  */
 
-import type { AttributeKey, Role } from './types';
+import type { AttributeKey, Position, Role } from './types';
 
 // ---------------------------------------------------------------------------
 // League and world generation
@@ -85,26 +85,23 @@ export const GENERATION = {
 // ---------------------------------------------------------------------------
 
 /**
- * OVR weights per role: OVR = sum(attribute * weight). Each row sums to 1.
+ * OVR weights per playing position: OVR = sum(attribute * weight). Each row
+ * sums to 1. The same attributes count differently in each position, so a
+ * player's rating changes with the slot he plays in: a quick crosser is a
+ * better full back or winger than centre back, a strong header of the ball
+ * a better centre back or centre forward.
  */
-export const OVR_WEIGHTS: Record<Role, Partial<Record<AttributeKey, number>>> = {
-  POR: { reflexes: 0.3, diving: 0.25, handling: 0.2, positioning: 0.1, passing: 0.05, composure: 0.05, strength: 0.05 },
-  DIF: { tackling: 0.2, marking: 0.2, positioning: 0.12, strength: 0.12, heading: 0.1, pace: 0.1, passing: 0.08, composure: 0.05, stamina: 0.03 },
-  CEN: {
-    passing: 0.2,
-    vision: 0.14,
-    ballControl: 0.12,
-    dribbling: 0.08,
-    tackling: 0.08,
-    stamina: 0.08,
-    longShots: 0.07,
-    positioning: 0.06,
-    composure: 0.06,
-    pace: 0.05,
-    crossing: 0.03,
-    strength: 0.03,
-  },
-  ATT: { finishing: 0.25, pace: 0.12, dribbling: 0.12, composure: 0.1, ballControl: 0.1, heading: 0.08, longShots: 0.06, strength: 0.06, passing: 0.06, crossing: 0.05 },
+export const POSITION_WEIGHTS: Record<Position, Partial<Record<AttributeKey, number>>> = {
+  GK: { reflexes: 0.3, diving: 0.25, handling: 0.2, positioning: 0.1, passing: 0.05, composure: 0.05, strength: 0.05 },
+  CB: { tackling: 0.22, marking: 0.22, positioning: 0.14, strength: 0.13, heading: 0.12, pace: 0.06, passing: 0.06, composure: 0.05 },
+  LB: { tackling: 0.16, marking: 0.13, pace: 0.16, stamina: 0.1, crossing: 0.12, positioning: 0.1, passing: 0.09, dribbling: 0.06, strength: 0.04, composure: 0.04 },
+  RB: { tackling: 0.16, marking: 0.13, pace: 0.16, stamina: 0.1, crossing: 0.12, positioning: 0.1, passing: 0.09, dribbling: 0.06, strength: 0.04, composure: 0.04 },
+  DM: { tackling: 0.18, positioning: 0.15, passing: 0.16, marking: 0.1, stamina: 0.1, strength: 0.08, ballControl: 0.08, vision: 0.07, composure: 0.08 },
+  CM: { passing: 0.2, vision: 0.14, ballControl: 0.13, stamina: 0.1, tackling: 0.08, dribbling: 0.08, positioning: 0.06, longShots: 0.07, composure: 0.07, pace: 0.04, strength: 0.03 },
+  AM: { vision: 0.18, passing: 0.17, dribbling: 0.15, ballControl: 0.14, longShots: 0.1, finishing: 0.1, composure: 0.08, pace: 0.05, crossing: 0.03 },
+  LW: { pace: 0.19, dribbling: 0.18, crossing: 0.15, ballControl: 0.12, finishing: 0.1, passing: 0.08, vision: 0.05, composure: 0.05, stamina: 0.05, longShots: 0.03 },
+  RW: { pace: 0.19, dribbling: 0.18, crossing: 0.15, ballControl: 0.12, finishing: 0.1, passing: 0.08, vision: 0.05, composure: 0.05, stamina: 0.05, longShots: 0.03 },
+  ST: { finishing: 0.27, composure: 0.12, heading: 0.11, ballControl: 0.1, pace: 0.1, strength: 0.1, dribbling: 0.08, longShots: 0.06, passing: 0.06 },
 };
 
 const GK_SKILLS_OUTFIELD = { diving: -55, handling: -55, reflexes: -55 };
@@ -132,6 +129,36 @@ export const ROLE_PROFILES: Record<Role, Record<AttributeKey, number>> = {
     dribbling: 2, ballControl: 2, tackling: -32, marking: -36, positioning: -20, composure: 2, ...GK_SKILLS_OUTFIELD,
   },
 };
+
+/**
+ * Extra attribute offsets of each position on top of its role profile, used
+ * when generating players: full backs and wingers are quicker and cross more,
+ * centre backs win headers, defensive midfielders tackle, attacking
+ * midfielders see the pass and shoot from distance, centre forwards finish.
+ */
+export const POSITION_TWEAKS: Record<Position, Partial<Record<AttributeKey, number>>> = {
+  GK: {},
+  CB: { heading: 4, strength: 4, marking: 2, pace: -4, crossing: -8, dribbling: -4, stamina: -2 },
+  LB: { pace: 6, stamina: 5, crossing: 10, dribbling: 4, heading: -6, strength: -5, marking: -3 },
+  RB: { pace: 6, stamina: 5, crossing: 10, dribbling: 4, heading: -6, strength: -5, marking: -3 },
+  DM: { tackling: 10, marking: 10, positioning: 8, strength: 5, dribbling: -5, finishing: -6, longShots: -3 },
+  CM: { stamina: 2 },
+  AM: { vision: 6, dribbling: 6, finishing: 8, longShots: 6, ballControl: 3, tackling: -8, marking: -6, strength: -4 },
+  LW: { pace: 7, dribbling: 5, crossing: 12, heading: -8, strength: -6, finishing: -3 },
+  RW: { pace: 7, dribbling: 5, crossing: 12, heading: -8, strength: -6, finishing: -3 },
+  ST: { finishing: 3, heading: 6, strength: 6, crossing: -6, dribbling: -2 },
+};
+
+/** Share of each position within its role, for generated squads and new players. */
+export const POSITION_SHARE: Record<Position, number> = {
+  GK: 1,
+  CB: 0.45, LB: 0.275, RB: 0.275,
+  DM: 0.3, CM: 0.4, AM: 0.3,
+  ST: 0.4, LW: 0.3, RW: 0.3,
+};
+
+/** Chance that a generated player can also play each closely related position. */
+export const ALT_POSITION_CHANCE = 0.35;
 
 // ---------------------------------------------------------------------------
 // Economy
@@ -179,16 +206,28 @@ export const ECONOMY = {
 // ---------------------------------------------------------------------------
 
 /**
- * Multiplier on a player's rating when he plays in a slot of another role
- * (row = natural role, column = slot role). This is the out-of-position
- * penalty, applied on top of the OVR the player has in the slot's role.
+ * Multiplier on a player's rating when he plays in a slot of another position
+ * (row = natural position, column = slot position): the out-of-position
+ * penalty, applied on top of the OVR his attributes give in the slot's
+ * position. Close positions (the two full backs, the two wingers, the three
+ * midfield positions) cost little; a centre back up front costs a lot.
+ * Positions a player has learned (altPositions) count as ALT_POSITION_FIT.
  */
-export const ROLE_FIT: Record<Role, Record<Role, number>> = {
-  POR: { POR: 1, DIF: 0.6, CEN: 0.6, ATT: 0.6 },
-  DIF: { POR: 0.5, DIF: 1, CEN: 0.9, ATT: 0.82 },
-  CEN: { POR: 0.5, DIF: 0.9, CEN: 1, ATT: 0.92 },
-  ATT: { POR: 0.5, DIF: 0.8, CEN: 0.9, ATT: 1 },
+export const POSITION_FIT: Record<Position, Record<Position, number>> = {
+  GK: { GK: 1, LB: 0.6, CB: 0.6, RB: 0.6, DM: 0.6, CM: 0.6, AM: 0.6, LW: 0.6, RW: 0.6, ST: 0.6 },
+  LB: { GK: 0.5, LB: 1, CB: 0.86, RB: 0.92, DM: 0.82, CM: 0.8, AM: 0.78, LW: 0.9, RW: 0.84, ST: 0.76 },
+  CB: { GK: 0.5, LB: 0.86, CB: 1, RB: 0.86, DM: 0.88, CM: 0.8, AM: 0.72, LW: 0.72, RW: 0.72, ST: 0.78 },
+  RB: { GK: 0.5, LB: 0.92, CB: 0.86, RB: 1, DM: 0.82, CM: 0.8, AM: 0.78, LW: 0.84, RW: 0.9, ST: 0.76 },
+  DM: { GK: 0.5, LB: 0.82, CB: 0.9, RB: 0.82, DM: 1, CM: 0.95, AM: 0.86, LW: 0.78, RW: 0.78, ST: 0.76 },
+  CM: { GK: 0.5, LB: 0.82, CB: 0.82, RB: 0.82, DM: 0.94, CM: 1, AM: 0.94, LW: 0.86, RW: 0.86, ST: 0.82 },
+  AM: { GK: 0.5, LB: 0.76, CB: 0.72, RB: 0.76, DM: 0.84, CM: 0.93, AM: 1, LW: 0.9, RW: 0.9, ST: 0.9 },
+  LW: { GK: 0.5, LB: 0.86, CB: 0.7, RB: 0.8, DM: 0.76, CM: 0.84, AM: 0.9, LW: 1, RW: 0.93, ST: 0.88 },
+  RW: { GK: 0.5, LB: 0.8, CB: 0.7, RB: 0.86, DM: 0.76, CM: 0.84, AM: 0.9, LW: 0.93, RW: 1, ST: 0.88 },
+  ST: { GK: 0.5, LB: 0.74, CB: 0.76, RB: 0.74, DM: 0.74, CM: 0.82, AM: 0.9, LW: 0.87, RW: 0.87, ST: 1 },
 };
+
+/** Fit in a position the player has learned (see Player.altPositions). */
+export const ALT_POSITION_FIT = 0.97;
 
 export const LINEUP = {
   /** CPU clubs: bonus (sum of ratings) for their favourite formations among near-equal ones. */
@@ -255,7 +294,7 @@ export const MATCH = {
    * Base probability that a team creates a shot in one minute, for equal
    * teams with 50% possession (~0.14 = 12.6 shots per 90').
    */
-  baseShotPerMinute: 0.128,
+  baseShotPerMinute: 0.137,
   /** How much possession share affects shot creation (0 = not at all). */
   possessionWeight: 0.6,
   /**
@@ -286,10 +325,20 @@ export const MATCH = {
   goalBase: 0.31,
   /** Shooting-minus-goalkeeper difference that multiplies goal odds by e. */
   goalScale: 120,
-  /** Shot-taking weight by slot role (multiplied by the player's shooting). */
-  shooterWeight: { POR: 0, DIF: 0.5, CEN: 2.0, ATT: 5.0 } as Record<Role, number>,
-  /** Assist weight by slot role (multiplied by the player's passing). */
-  assistWeight: { POR: 0.05, DIF: 0.6, CEN: 2.2, ATT: 1.6 } as Record<Role, number>,
+  /**
+   * Shot-taking weight by slot position (multiplied by the player's shooting):
+   * the centre forward shoots most, wingers and attacking midfielders often,
+   * full backs and centre backs rarely.
+   */
+  shooterWeight: { GK: 0, CB: 0.5, LB: 0.6, RB: 0.6, DM: 0.9, CM: 1.6, AM: 2.5, LW: 2.7, RW: 2.7, ST: 2.7 } as Record<Position, number>,
+  /**
+   * Exponent of (shooting / 60) in the shot-taker choice: higher means the
+   * best finisher takes more of the shots. Kept moderate so that a lone
+   * centre forward does not take more than ~40% of his team's shots.
+   */
+  shooterSkillPower: 1.5,
+  /** Assist weight by slot position (multiplied by the player's passing): playmakers and wide players. */
+  assistWeight: { GK: 0.05, CB: 0.4, LB: 1.1, RB: 1.1, DM: 1.4, CM: 2.2, AM: 2.6, LW: 2.2, RW: 2.2, ST: 1.4 } as Record<Position, number>,
   /** Share of goals with an assist. */
   assistShare: 0.75,
 

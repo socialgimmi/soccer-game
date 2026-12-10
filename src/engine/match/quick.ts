@@ -13,7 +13,7 @@ import { fitnessFactor } from '../ai/lineup';
 import { MATCH } from '../config';
 import { FORMATIONS } from '../formations';
 import type { Rng } from '../rng';
-import type { MatchEvent, MatchResult, Player, PlayerMatchLine, Role, TeamMatchStats } from '../types';
+import type { MatchEvent, MatchResult, Player, PlayerMatchLine, Position, Role, TeamMatchStats } from '../types';
 import { computeUnits, newLine, pickInjury, rateLine, type MatchContext, type MatchSideInput, type OnPitch } from './simulate';
 
 interface QSide {
@@ -31,9 +31,9 @@ function build(input: MatchSideInput): QSide {
   const lines: PlayerMatchLine[] = [];
   input.lineup.forEach((p, i) => {
     if (!p) return;
-    const line = newLine(p, input.teamId, slots[i].role, true);
+    const line = newLine(p, input.teamId, slots[i].role, true, slots[i].pos);
     lines.push(line);
-    starters.push({ p, role: slots[i].role, energy: p.fitness, yellow: false, line });
+    starters.push({ p, role: slots[i].role, pos: slots[i].pos, energy: p.fitness, yellow: false, line });
   });
   return {
     input,
@@ -44,7 +44,7 @@ function build(input: MatchSideInput): QSide {
   };
 }
 
-const shooterW = (o: { p: Player; role: Role }) => MATCH.shooterWeight[o.role] * Math.pow(shotSkill(o.p.attrs) / 60, 2);
+const shooterW = (o: { p: Player; pos: Position }) => MATCH.shooterWeight[o.pos] * Math.pow(shotSkill(o.p.attrs) / 60, MATCH.shooterSkillPower);
 
 export function quickSimulateMatch(homeIn: MatchSideInput, awayIn: MatchSideInput, rng: Rng, ctx: MatchContext): MatchResult {
   const home = build(homeIn);
@@ -112,7 +112,7 @@ export function quickSimulateMatch(homeIn: MatchSideInput, awayIn: MatchSideInpu
       let assistId: number | undefined;
       const mates = outfield.filter((o) => o !== scorer);
       if (mates.length && rng.chance(MATCH.assistShare)) {
-        const a = rng.weighted(mates, (o) => MATCH.assistWeight[o.role] * assistSkill(o.p.attrs));
+        const a = rng.weighted(mates, (o) => MATCH.assistWeight[o.pos] * assistSkill(o.p.attrs));
         a.line.assists++;
         assistId = a.p.id;
       }
@@ -129,12 +129,13 @@ export function quickSimulateMatch(homeIn: MatchSideInput, awayIn: MatchSideInpu
     const candidates = rng.shuffle(side.starters.filter((o) => o.role !== 'POR'));
     for (let k = 0; k < n && k < candidates.length; k++) {
       const out = candidates[k];
-      const idx = bench.findIndex((p) => p.role === out.role);
+      let idx = bench.findIndex((p) => p.position === out.pos);
+      if (idx < 0) idx = bench.findIndex((p) => p.role === out.role);
       const incoming = idx >= 0 ? bench.splice(idx, 1)[0] : bench.shift();
       if (!incoming) break;
       const minute = rng.int(MATCH.subMinuteRange[0], MATCH.subMinuteRange[1]);
       out.line.minutes = minute;
-      const line = newLine(incoming, side.input.teamId, out.role, false);
+      const line = newLine(incoming, side.input.teamId, out.role, false, out.pos);
       line.minutes = 90 - minute;
       side.lines.push(line);
       side.appeared.push({ p: incoming, role: out.role, line });

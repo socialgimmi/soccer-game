@@ -14,7 +14,7 @@
  * CPU clubs train at normal intensity with a balanced focus.
  */
 
-import { OVR_WEIGHTS, TEAM_TRAINING, TRAINING } from '../config';
+import { POSITION_WEIGHTS, TEAM_TRAINING, TRAINING } from '../config';
 import { expectedChange } from '../progression/develop';
 import { ageOf, clampRating, computeOvr, playerOvr } from '../ratings';
 import type { Rng } from '../rng';
@@ -90,7 +90,7 @@ export function trainFirstTeams(state: GameState, rng: Rng, sessionsPerSeason: n
     const level = TRAINING.levelGrowth[team.finances.trainingLevel] ?? 1;
     const planned = (expectedChange(ovr, p.potential, age + 1) * share * level) / sessionsPerSeason;
     const focusAttrs = TEAM_TRAINING.attrs[plan.focus] ?? [];
-    const weights = OVR_WEIGHTS[p.role];
+    const weights = POSITION_WEIGHTS[p.position];
     let wsum = 0;
     for (const k of ATTRIBUTE_KEYS) wsum += weights[k] ?? 0;
     for (const k of ATTRIBUTE_KEYS) {
@@ -104,6 +104,6 @@ export function trainFirstTeams(state: GameState, rng: Rng, sessionsPerSeason: n
       const step = whole + (rng.chance(Math.abs(frac)) ? Math.sign(frac) : 0);
       if (step !== 0) p.attrs[k] = clampRating(p.attrs[k] + step);
     }
-    p.potential = Math.min(95, Math.max(p.potential, computeOvr(p.attrs, p.role)));
+    p.potential = Math.min(95, Math.max(p.potential, computeOvr(p.attrs, p.position)));
   }
 }

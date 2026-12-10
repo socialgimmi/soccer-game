@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { POSITIONS } from '../../engine/types';
 import { seasonLeaders, type LeaderRow } from '../../engine/league/stats';
 import { playerOvr } from '../../engine/ratings';
 import { useGame } from '../../store/gameStore';
-import { Ovr, RoleBadge } from '../components/Badges';
+import { Ovr, PosBadge } from '../components/Badges';
 import { PlayerCell, TeamLink } from '../components/Links';
 import { PageHead } from '../components/Page';
 import { SortableTable, type Column } from '../components/SortableTable';
@@ -31,7 +32,7 @@ export function StatsPage() {
   const t = (r: LeaderRow) => r.totals;
   const common: Column<LeaderRow>[] = [
     { key: 'name', label: 'Giocatore', sort: (r) => r.player.lastName, render: (r) => <PlayerCell game={game} player={r.player} size={30} /> },
-    { key: 'role', label: 'Ruolo', sort: (r) => r.player.role, render: (r) => <RoleBadge role={r.player.role} /> },
+    { key: 'role', label: 'Ruolo', sort: (r) => POSITIONS.indexOf(r.player.position), render: (r) => <PosBadge pos={r.player.position} /> },
     { key: 'team', label: 'Squadra', sort: (r) => game.teams[r.teamId].name, render: (r) => <TeamLink team={game.teams[r.teamId]} short size={18} /> },
     { key: 'ovr', label: 'OVR', numeric: true, sort: (r) => playerOvr(r.player), render: (r) => <Ovr value={playerOvr(r.player)} /> },
     { key: 'apps', label: 'PG', title: 'Presenze', numeric: true, sort: (r) => t(r).appearances, render: (r) => t(r).appearances },

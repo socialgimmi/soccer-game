@@ -1,4 +1,5 @@
-import type { Player } from '../../engine/types';
+import { POSITION_LABEL, POSITION_NAME, POSITION_ROLE } from '../../engine/positions';
+import type { Player, Position } from '../../engine/types';
 import { ratingClass } from '../format';
 
 export function Ovr({ value, size }: { value: number; size?: 'lg' }) {
@@ -7,6 +8,22 @@ export function Ovr({ value, size }: { value: number; size?: 'lg' }) {
 
 export function RoleBadge({ role }: { role: string }) {
   return <span className={`role role-${role}`}>{role}</span>;
+}
+
+/** Playing position, coloured by its role; learned positions follow in small type. */
+export function PosBadge({ pos, alt }: { pos: Position; alt?: readonly Position[] }) {
+  return (
+    <>
+      <span className={`role role-${POSITION_ROLE[pos]}`} title={POSITION_NAME[pos]}>
+        {POSITION_LABEL[pos]}
+      </span>
+      {alt && alt.length > 0 && (
+        <span className="pos-alt" title={`Gioca anche: ${alt.map((a) => POSITION_NAME[a]).join(', ')}`}>
+          {alt.map((a) => POSITION_LABEL[a]).join(' · ')}
+        </span>
+      )}
+    </>
+  );
 }
 
 export function StatusBadges({ p, season }: { p: Player; season?: number }) {

@@ -487,3 +487,4 @@ td.actions > div { display: inline-flex; gap: 6px; }
 .tie .tie-note { color: var(--muted); font-size: 11.5px; }
 .league-choice { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 18px; margin: 6px 0 16px; }
 .league-country { display: flex; flex-direction: column; gap: 4px; }
+.pos-alt { margin-left: 5px; font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 0.03em; white-space: nowrap; }

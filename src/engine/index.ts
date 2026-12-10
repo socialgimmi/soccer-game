@@ -3,6 +3,7 @@ export * from './config';
 export * from './rng';
 export * from './ratings';
 export * from './formations';
+export * from './positions';
 export { generateWorld } from './generator/world';
 export { REGIONS, REGION_BY_ID } from './generator/regions';
 export * from './ai/lineup';

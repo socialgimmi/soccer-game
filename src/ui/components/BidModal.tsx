@@ -19,7 +19,7 @@ import { CONTRACTS, MARKET } from '../../engine/config';
 import { ageOf, playerOvr } from '../../engine/ratings';
 import type { Player } from '../../engine/types';
 import { useGame, useGameStore } from '../../store/gameStore';
-import { Ovr, RoleBadge } from './Badges';
+import { Ovr, PosBadge } from './Badges';
 import { PlayerCell, TeamLink } from './Links';
 import { Modal } from './Page';
 import { money } from '../format';
@@ -108,7 +108,7 @@ export function BidModal({ player, onClose }: { player: Player; onClose: () => v
       <div className="row">
         <PlayerCell game={game} player={player} size={52} sub={<span>{ageOf(player, game.meta.season)} anni</span>} />
         <span className="spacer" />
-        <RoleBadge role={player.role} />
+        <PosBadge pos={player.position} />
         <Ovr value={playerOvr(player)} />
       </div>
       <dl className="kv">

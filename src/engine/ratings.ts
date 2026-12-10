@@ -1,5 +1,5 @@
-import { ECONOMY, OVR_WEIGHTS } from './config';
-import type { Attributes, Player, Role } from './types';
+import { ECONOMY, POSITION_WEIGHTS } from './config';
+import type { Attributes, Player, Position } from './types';
 
 export function clampRating(x: number): number {
   return Math.max(1, Math.min(99, Math.round(x)));
@@ -7,13 +7,13 @@ export function clampRating(x: number): number {
 
 /** OVR weights as arrays (faster than walking the object every time). */
 const WEIGHT_LIST = Object.fromEntries(
-  (Object.keys(OVR_WEIGHTS) as Role[]).map((r) => [r, Object.entries(OVR_WEIGHTS[r]) as [keyof Attributes, number][]]),
-) as Record<Role, [keyof Attributes, number][]>;
+  (Object.keys(POSITION_WEIGHTS) as Position[]).map((r) => [r, Object.entries(POSITION_WEIGHTS[r]) as [keyof Attributes, number][]]),
+) as Record<Position, [keyof Attributes, number][]>;
 
-/** Overall rating for a set of attributes played in a given role. */
-export function computeOvr(attrs: Attributes, role: Role): number {
+/** Overall rating for a set of attributes played in a given position. */
+export function computeOvr(attrs: Attributes, pos: Position): number {
   let sum = 0;
-  for (const [key, w] of WEIGHT_LIST[role]) sum += attrs[key] * w;
+  for (const [key, w] of WEIGHT_LIST[pos]) sum += attrs[key] * w;
   return Math.round(sum);
 }
 
@@ -37,7 +37,7 @@ export function goalkeeping(a: Attributes): number {
 }
 
 export function playerOvr(p: Player): number {
-  return computeOvr(p.attrs, p.role);
+  return computeOvr(p.attrs, p.position);
 }
 
 export function ageOf(p: Pick<Player, 'birthYear'>, season: number): number {

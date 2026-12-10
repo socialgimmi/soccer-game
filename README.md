@@ -41,8 +41,9 @@ src/
     config.ts          TUTTI i parametri di bilanciamento, commentati
     types.ts           modello dati (GameState serializzabile in JSON)
     rng.ts             PRNG con seed (SFC32), stato salvabile, fork per partita
-    ratings.ts         OVR per ruolo, valore di mercato, richieste di stipendio
-    formations.ts      moduli e posizioni sul campo
+    ratings.ts         OVR per posizione, valore di mercato, richieste di stipendio
+    positions.ts       le 10 posizioni: sigle, nomi, compatibilità, composizione delle rose
+    formations.ts      moduli: per ogni slot reparto, posizione richiesta e punto sul campo
     generator/         nazioni e nomi, i 20 club (team.ts), giocatori, mondo
     ai/lineup.ts       formazione automatica (CPU e pulsante "formazione automatica")
     match/simulate.ts  simulazione minuto per minuto
@@ -85,7 +86,9 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    5-4-1, 5-2-3, 5-1-3-1, 5-3-1-1). Ogni modulo ha uno stile ricavato dalla sua forma (più
    attaccanti e trequartisti spingono l'attacco ma scoprono la difesa, e viceversa; più
    centrocampisti danno più possesso); nessun modulo è superiore agli altri a parità di
-   rosa. Clicca un ruolo sul campo e poi un giocatore per scambiarli. Il numero sotto il nome è il rendimento nel ruolo (in rosso se fuori ruolo).
+   rosa. Clicca un ruolo sul campo e poi un giocatore per scambiarli. Il numero sotto il nome
+   è il rendimento in quella posizione (in rosso se fuori ruolo, con accanto la sua
+   posizione naturale); un avviso elenca chi gioca fuori posizione.
    "Formazione automatica" sceglie i migliori; la casella "Aggiorna automaticamente" lo fa
    prima di ogni partita (consigliato quando simuli molte giornate: tiene conto della stanchezza).
 3. **Simula prossima giornata**, **Guarda la partita** (simula la giornata e mostra la tua
@@ -94,7 +97,7 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    attacco (finalizzazione, tiro da fuori, colpo di testa), tecnica (passaggio, visione di
    gioco, cross, dribbling, controllo di palla), difesa (contrasto, marcatura, posizione),
    mentalità (freddezza) e portiere (tuffo, presa, riflessi). L'OVR pesa gli attributi in
-   base al ruolo; in partita la finalizzazione e la freddezza decidono i tiri e i rigori,
+   base alla posizione (vedi **Posizioni** più sotto); in partita la finalizzazione e la freddezza decidono i tiri e i rigori,
    passaggio, visione e cross gli assist, la resistenza la stanchezza.
 4. **Vivaio**: ogni club ha una Primavera (visibile anche per le altre squadre). I giovani si
    allenano ogni 4 giornate con l'indirizzo che scegli (tecnica, tiro, difesa, fisico,
@@ -179,6 +182,28 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    infortunarsi; durante la Coppa d'Africa i giocatori africani mancano per alcune giornate.
 17. **Storico trasferimenti** su ogni pagina giocatore, con presenze per competizione e
    presenze/gol in nazionale.
+18. **Posizioni**: ogni giocatore ha una posizione naturale tra dieci — portiere (POR),
+   terzino sinistro (TS), difensore centrale (DC), terzino destro (TD), centrocampista
+   difensivo (CDC), centrocampista centrale (CC), centrocampista offensivo (COC), ala
+   sinistra (AS), ala destra (AD), centravanti (ATT) — e fino a due posizioni alternative
+   in cui rende quasi allo stesso modo.
+   - **Attributi**: ogni posizione pesa gli attributi in modo diverso (il terzino vive di
+     velocità, cross e contrasto, il difensore centrale di marcatura e colpo di testa, il
+     centravanti di finalizzazione...). I giocatori nascono con attributi adatti alla loro
+     posizione, e crescita e allenamento seguono gli stessi pesi.
+   - **Moduli**: ogni slot di ognuno dei 26 moduli chiede una posizione (gli esterni di
+     centrocampo sono ali, i quinti sono terzini, il mediano è un CDC, trequartista e
+     seconda punta sono COC). Il rendimento di un giocatore in uno slot è l'OVR dei suoi
+     attributi in quella posizione per la compatibilità: 1 nella posizione naturale, 0,97
+     in un'alternativa, meno fuori ruolo (un terzino a destra invece che a sinistra 0,92,
+     un difensore centrale da centravanti 0,78).
+   - **Partita**: attacco, centrocampo e difesa usano questi valori; chi tira e chi serve
+     l'assist dipende dalla posizione (centravanti e ali tirano di più, trequartisti e
+     centrocampisti servono più assist).
+   - **Mercato**: le CPU completano la rosa cercando le posizioni scoperte; le proposte che
+     ricevi puntano allo slot più debole del tuo modulo; rosa e ricerca giocatori si
+     filtrano per reparto o per posizione (chi ci può giocare).
+   - **Pagina giocatore**: mostra il rendimento in ogni posizione.
 
 Lo stato della partita vive nello store Zustand: il motore lo modifica sul posto e lo store
 incrementa un contatore di revisione per far ridisegnare i componenti (più economico che
@@ -190,10 +215,12 @@ Tutti i parametri stanno in `src/engine/config.ts`:
 
 - `GENERATION`: forza delle squadre (`teamStrengthMin/Max`), composizione delle rose,
   distribuzione delle età, potenziale dei giovani (`potentialPerYear`).
-- `OVR_WEIGHTS` / `ROLE_PROFILES`: come si calcola l'OVR per ruolo e che forma hanno
-  gli attributi di ciascun ruolo.
+- `POSITION_WEIGHTS`: come si calcola l'OVR in ciascuna posizione; `ROLE_PROFILES` +
+  `POSITION_TWEAKS`: che forma hanno gli attributi dei giocatori generati per ruolo e
+  posizione; `POSITION_SHARE`: quante ali, terzini... ha una rosa.
 - `ECONOMY`: valore di mercato, stipendi, budget.
-- `ROLE_FIT`: penalità per giocatore fuori ruolo; `LINEUP.fitnessImpact`: quanto pesa la condizione.
+- `POSITION_FIT`, `ALT_POSITION_FIT`: penalità per giocatore fuori posizione;
+  `LINEUP.fitnessImpact`: quanto pesa la condizione.
 - `UNIT_WEIGHTS`, `FORMATION_STYLE`: come i ruoli compongono attacco/centrocampo/difesa e
   l'effetto (piccolo) del modulo.
 - `MATCH`: tutti i parametri della partita.
@@ -246,20 +273,23 @@ gol fatti, vittorie (gli scontri diretti non sono ancora considerati).
 Ogni minuto (più il recupero) il motore:
 
 1. calcola attacco, centrocampo e difesa di ciascuna squadra come media pesata della
-   valutazione dei giocatori nel ruolo occupato (× penalità fuori ruolo × energia);
+   valutazione dei giocatori nella posizione occupata (× compatibilità con la posizione ×
+   energia), con i pesi del reparto dello slot (`UNIT_WEIGHTS`);
 2. divide il possesso con una logistica sulla differenza di centrocampo (`possessionScale`,
    `homeMidfieldBonus`);
 3. per ogni squadra, crea un tiro con probabilità
    `baseShotPerMinute × (possesso/0,5)^possessionWeight × m(attacco − difesa avversaria) × vantaggio casa`,
    dove `m(d) = 2 / (1 + e^(−d/chanceScale))`. Poiché `m(d) + m(−d) = 2`, il divario
    tecnico sposta occasioni da una squadra all'altra senza gonfiare i gol totali;
-4. il tiro può essere rigore, autogol, murato, fuori, parato o gol: la precisione dipende
+4. sceglie chi tira con `shooterWeight` della posizione dello slot × (tiro/60)^`shooterSkillPower`
+   (chi serve l'assist con `assistWeight` × capacità di passaggio);
+5. il tiro può essere rigore, autogol, murato, fuori, parato o gol: la precisione dipende
    da tiro contro difesa (`onTargetPerPoint`), il gol da tiro contro portiere (`goalScale`);
-5. gestisce cartellini, infortuni, cambi programmati e calo di energia.
+6. gestisce cartellini, infortuni, cambi programmati e calo di energia.
 
 ### Ricalibrare
 
-Il test `src/tests/match.test.ts` simula 2000 partite tra squadre equivalenti (10 rose
+Il test `src/tests/match.test.ts` simula 4000 partite tra squadre equivalenti (10 rose
 clonate) e richiede 2,5-2,8 gol a partita, 22-28% di pareggi, 40-45% di vittorie interne;
 un altro test verifica che la media su un campionato generato stia tra 2,4 e 3,0.
 
@@ -267,6 +297,7 @@ un altro test verifica che la media su un campionato generato stia tra 2,4 e 3,0
 - Vittorie interne → `homeAdvantage` (+0,01 ≈ +0,7 punti percentuali).
 - Pareggi troppi → riduci `trailingPush` (la rimonta pareggia i punteggi) o aumenta i gol.
 - Squadre forti troppo/poco dominanti → `chanceScale` (più basso = più dominio).
+- Capocannonieri con troppi gol → riduci `shooterWeight.ST` o `shooterSkillPower`.
 
 Dopo una modifica lancia `npm test`: la riga `[match stats]` nel log mostra i valori ottenuti.
 
@@ -295,6 +326,10 @@ Dopo una modifica lancia `npm test`: la riga `[match stats]` nel log mostra i va
 - [x] Versione 0.5: coppe europee, diritti TV e premi UEFA, fair play finanziario e storico
       dei bilanci, osservatori e prestiti del vivaio, allenamento della prima squadra,
       nazionali e tornei internazionali, storico trasferimenti (salvataggi 0.3/0.4 convertiti)
+- [x] Versione 0.6: dieci posizioni dei giocatori legate agli attributi e agli slot di ogni
+      modulo, compatibilità fuori ruolo, tiri e assist per posizione, mercato per posizione
+      (salvataggi precedenti convertiti: ogni rosa viene distribuita sulle posizioni in base
+      agli attributi)
 
 Semplificazioni note: le coppe europee usano i 10 paesi del gioco, quindi vi partecipa
 gran parte delle squadre di prima divisione; Mondiali ed Europeo hanno 16 squadre;

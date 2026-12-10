@@ -10,6 +10,7 @@ import { leagueContext } from '../generator/world';
 import { LEAGUE_BY_ID } from '../leagues/leagues';
 import { squadOf, youthOf } from '../league/game';
 import { addPlayer } from '../league/roster';
+import { neededPosition } from '../positions';
 import { ageOf, playerOvr } from '../ratings';
 import { Rng } from '../rng';
 import { ROLES, type GameState, type Player, type Role } from '../types';
@@ -34,11 +35,18 @@ export function neediestRole(squad: Player[]): Role {
   return best;
 }
 
-/** Completes a squad: academy players first, then the best affordable free agent. */
+/**
+ * Completes a squad: academy players first, then the best affordable free
+ * agent. Within the role, the club looks for the position it is shortest of
+ * (a left back if it has none...), and takes another position of the role
+ * only when it is clearly better (a few OVR points).
+ */
 export function addPlayerForRole(state: GameState, teamId: number, role: Role, rng: Rng): Player {
+  const position = neededPosition(squadOf(state, teamId), role);
+  const fitScore = (p: Player) => playerOvr(p) + (p.position === position ? 4 : 0);
   const youth = youthOf(state, teamId)
     .filter((p) => p.role === role)
-    .sort((a, b) => playerOvr(b) - playerOvr(a))[0];
+    .sort((a, b) => fitScore(b) - fitScore(a))[0];
   if (youth && ageOf(youth, state.meta.season) >= 17 && promoteToFirstTeam(state, youth.id).ok) return youth;
   // Not the players the club has just let go.
   const leftNow = new Set(
@@ -46,7 +54,7 @@ export function addPlayerForRole(state: GameState, teamId: number, role: Role, r
   );
   const pool = Object.values(state.players)
     .filter((p) => !p.retired && p.teamId === null && p.role === role && ageOf(p, state.meta.season) <= 34 && !leftNow.has(p.id))
-    .sort((a, b) => playerOvr(b) - playerOvr(a));
+    .sort((a, b) => fitScore(b) - fitScore(a));
   const affordable = pool.find((p) => canAfford(state, teamId, 0, joiningSalary(state, p, teamId), 0, 5).ok) ?? pool[pool.length - 1];
   if (affordable) {
     transferPlayer(state, affordable, teamId, 0, joiningSalary(state, affordable, teamId));
@@ -57,6 +65,7 @@ export function addPlayerForRole(state: GameState, teamId: number, role: Role, r
   const p = generatePlayer(rng, {
     id: state.nextPlayerId++,
     role,
+    position,
     age: rng.int(18, 21),
     targetOvr: (league?.strength[0] ?? 60) - 6,
     season: state.meta.season,

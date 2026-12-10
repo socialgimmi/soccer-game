@@ -1,25 +1,32 @@
 import { FORMATION_STYLE_COEF } from './config';
-import type { FormationId, Role } from './types';
+import { POSITION_LABEL } from './positions';
+import type { FormationId, Position, Role } from './types';
 
 /**
  * A formation is a list of 11 slots. Each slot has the role it requires and a
  * position on a pitch drawn left-to-right as seen from the team's own goal:
  * x = 0 (own goal) .. 100 (opponent goal), y = 0 (left) .. 100 (right).
  *
- * Slot labels (Italian): POR portiere, TS/TD terzini, DC difensore centrale,
- * QS/QD quinti (esterni di una difesa a 5), MED mediano, CC centrocampista
- * centrale, ES/ED esterni di centrocampo, TRQ trequartista, AS/AD ali,
- * SP seconda punta, ATT punta.
+ * Formations are written with tactical labels: TS/TD terzini, DC difensore
+ * centrale, QS/QD quinti (esterni di una difesa a 5), MED mediano, CC
+ * centrocampista centrale, ES/ED esterni di centrocampo, TRQ trequartista,
+ * AS/AD ali, SP seconda punta, ATT punta. Each label gives the slot a macro
+ * role (how the player feeds attack, midfield and defence) and a playing
+ * position (how he is rated there, see LABEL_POS); the pitch shows the
+ * position's label (POR, TS, DC, TD, CDC, CC, COC, AS, AD, ATT).
  */
 export interface FormationSlot {
+  /** Macro role of the slot: decides how the player feeds attack, midfield and defence. */
   role: Role;
-  /** Short Italian label shown on the pitch. */
+  /** Position the slot asks for: decides the player's rating and out-of-position penalty. */
+  pos: Position;
+  /** Short Italian label of the position, shown on the pitch. */
   label: string;
   x: number;
   y: number;
 }
 
-const GK: FormationSlot = { role: 'POR', label: 'POR', x: 5, y: 50 };
+const GK: FormationSlot = { role: 'POR', pos: 'GK', label: 'POR', x: 5, y: 50 };
 
 /** Role of each label: wide midfielders and trequartisti are CEN, wingers and second strikers ATT. */
 const LABEL_ROLE: Record<string, Role> = {
@@ -28,11 +35,25 @@ const LABEL_ROLE: Record<string, Role> = {
   AS: 'ATT', AD: 'ATT', SP: 'ATT', ATT: 'ATT',
 };
 
+/**
+ * Position asked by each tactical label: wing-backs play as full backs,
+ * wide midfielders as wingers, the mediano as defensive midfielder, the
+ * trequartista and the second striker as attacking midfielders.
+ */
+const LABEL_POS: Record<string, Position> = {
+  TS: 'LB', TD: 'RB', DC: 'CB', QS: 'LB', QD: 'RB',
+  MED: 'DM', CC: 'CM', ES: 'LW', ED: 'RW', TRQ: 'AM',
+  AS: 'LW', AD: 'RW', SP: 'AM', ATT: 'ST',
+};
+
 /** A horizontal line of players at depth x, spread evenly across the pitch. */
 function line(labels: string, x: number): FormationSlot[] {
   const list = labels.split(' ');
   const n = list.length;
-  return list.map((label, i) => ({ role: LABEL_ROLE[label], label, x, y: Math.round(((i + 1) * 100) / (n + 1)) }));
+  return list.map((label, i) => {
+    const pos = LABEL_POS[label];
+    return { role: LABEL_ROLE[label], pos, label: POSITION_LABEL[pos], x, y: Math.round(((i + 1) * 100) / (n + 1)) };
+  });
 }
 
 const D4 = line('TS DC DC TD', 24);

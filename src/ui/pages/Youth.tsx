@@ -6,10 +6,10 @@ import { scoutingCost, upgradeYouth, youthUpgradeCost } from '../../engine/finan
 import { REGIONS } from '../../engine/generator/regions';
 import { loanedOut, squadOf, youthOf } from '../../engine/league/game';
 import { ageOf, playerOvr } from '../../engine/ratings';
-import { ROLES, TRAINING_FOCUSES, type Player, type TrainingFocus, type YouthScouting } from '../../engine/types';
+import { POSITIONS, ROLES, TRAINING_FOCUSES, type Player, type TrainingFocus, type YouthScouting } from '../../engine/types';
 import { demoteToAcademy, loanYouth, promoteToFirstTeam, releaseYouth, setScouting, setTrainingFocus, youthLoanTarget } from '../../engine/youth/academy';
 import { useGame, useGameStore } from '../../store/gameStore';
-import { LevelDots, Ovr, RoleBadge } from '../components/Badges';
+import { LevelDots, Ovr, PosBadge } from '../components/Badges';
 import { Crest } from '../components/Crest';
 import { PlayerCell, TeamLink } from '../components/Links';
 import { Card, PageHead, Stat } from '../components/Page';
@@ -41,7 +41,7 @@ export function YouthPage() {
 
   const columns: Column<Player>[] = [
     { key: 'name', label: 'Giocatore', sort: (p) => p.lastName, render: (p) => <PlayerCell game={game} player={p} sub={<span>{ageOf(p, season)} anni</span>} /> },
-    { key: 'role', label: 'Ruolo', sort: (p) => p.role, render: (p) => <RoleBadge role={p.role} /> },
+    { key: 'role', label: 'Ruolo', sort: (p) => POSITIONS.indexOf(p.position), render: (p) => <PosBadge pos={p.position} alt={p.altPositions} /> },
     { key: 'ovr', label: 'OVR', numeric: true, sort: playerOvr, render: (p) => <Ovr value={playerOvr(p)} /> },
     { key: 'pot', label: 'Potenziale stimato', sort: (p) => p.potential, render: (p) => <PotentialCell game={game} p={p} /> },
   ];

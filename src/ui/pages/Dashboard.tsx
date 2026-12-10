@@ -1,4 +1,5 @@
 import { AlertTriangle, ArrowRight, Handshake, Info, Sprout } from 'lucide-react';
+import { POSITION_LABEL } from '../../engine/positions';
 import { clubPayroll, projectedRevenue } from '../../engine/finance/finance';
 import { squadOf, youthOf } from '../../engine/league/game';
 import { EURO_BY_ID, isEuroComp, STAGE_LABEL, teamEuroComp } from '../../engine/europe/europe';
@@ -196,7 +197,7 @@ export function Dashboard() {
             <div className="stack" style={{ gap: 8 }}>
               {unavailable.map((p) => (
                 <div key={p.id} className="row">
-                  <PlayerCell game={game} player={p} size={30} sub={<span>{p.role}</span>} />
+                  <PlayerCell game={game} player={p} size={30} sub={<span>{POSITION_LABEL[p.position]}</span>} />
                   <span className="spacer" />
                   {p.injury ? <span className="badge injury">{p.injury.type}, {p.injury.matchesRemaining}g</span> : <span className="badge susp">Squalificato {p.suspension}g</span>}
                 </div>
@@ -225,7 +226,7 @@ export function Dashboard() {
             <div className="stack" style={{ gap: 8 }}>
               {academy.slice(0, 4).map((p) => (
                 <div key={p.id} className="row">
-                  <PlayerCell game={game} player={p} size={30} sub={<span>{p.role} · {season - p.birthYear} anni</span>} />
+                  <PlayerCell game={game} player={p} size={30} sub={<span>{POSITION_LABEL[p.position]} · {season - p.birthYear} anni</span>} />
                   <span className="spacer" />
                   <Sprout size={14} className="muted" />
                   <Ovr value={playerOvr(p)} />

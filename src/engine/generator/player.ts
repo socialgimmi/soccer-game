@@ -1,12 +1,15 @@
-import { GENERATION, ROLE_PROFILES } from '../config';
+import { GENERATION, POSITION_TWEAKS, ROLE_PROFILES } from '../config';
+import { POSITION_ROLE, randomAltPositions, randomPosition } from '../positions';
 import { clampRating, computeOvr, marketValue, salaryDemand } from '../ratings';
 import type { Rng } from '../rng';
-import { ATTRIBUTE_KEYS, type Attributes, type Player, type Role } from '../types';
+import { ATTRIBUTE_KEYS, type Attributes, type Player, type Position, type Role } from '../types';
 import { REGION_BY_ID, generateName, pickRegion } from './regions';
 
 export interface PlayerSpec {
   id: number;
   role: Role;
+  /** Playing position (must belong to `role`); random within the role if omitted. */
+  position?: Position;
   age: number;
   /** Desired OVR (the generated player lands close to it). */
   targetOvr: number;
@@ -27,20 +30,22 @@ export interface PlayerSpec {
 }
 
 /**
- * Builds attributes for a role so that the resulting OVR is close to target.
- * Attributes start from the role profile plus noise, then are shifted as a
- * block to correct the OVR (keeps each player's individual shape).
+ * Builds attributes for a position so that the resulting OVR is close to
+ * target. Attributes start from the role profile plus the position's tweaks
+ * and noise, then are shifted as a block to correct the OVR (keeps each
+ * player's individual shape).
  */
-export function generateAttributes(rng: Rng, role: Role, targetOvr: number): Attributes {
-  const profile = ROLE_PROFILES[role];
+export function generateAttributes(rng: Rng, pos: Position, targetOvr: number): Attributes {
+  const profile = ROLE_PROFILES[POSITION_ROLE[pos]];
+  const tweak = POSITION_TWEAKS[pos];
   const attrs = {} as Attributes;
   for (const key of ATTRIBUTE_KEYS) {
-    attrs[key] = targetOvr + profile[key] + rng.normal(0, GENERATION.attributeSd);
+    attrs[key] = targetOvr + profile[key] + (tweak[key] ?? 0) + rng.normal(0, GENERATION.attributeSd);
   }
   // Two correction passes: clamping can move the OVR slightly.
   for (let pass = 0; pass < 2; pass++) {
     const rounded = Object.fromEntries(ATTRIBUTE_KEYS.map((k) => [k, clampRating(attrs[k])])) as Attributes;
-    const diff = targetOvr - computeOvr(rounded, role);
+    const diff = targetOvr - computeOvr(rounded, pos);
     for (const key of ATTRIBUTE_KEYS) attrs[key] += diff;
   }
   for (const key of ATTRIBUTE_KEYS) attrs[key] = clampRating(attrs[key]);
@@ -61,8 +66,10 @@ export function generatePlayer(rng: Rng, spec: PlayerSpec): Player {
     : pickRegion(rng, spec.homeRegionId ?? 'it', spec.homeShare ?? 0.55);
   const { firstName, lastName } = generateName(rng, region);
   const targetOvr = Math.max(25, Math.min(92, Math.round(spec.targetOvr)));
-  const attrs = generateAttributes(rng, spec.role, targetOvr);
-  const ovr = computeOvr(attrs, spec.role);
+  const position = spec.position && POSITION_ROLE[spec.position] === spec.role ? spec.position : randomPosition(rng, spec.role);
+  const attrs = generateAttributes(rng, position, targetOvr);
+  const ovr = computeOvr(attrs, position);
+  const altPositions = randomAltPositions(rng, position);
   const potential = Math.min(95, generatePotential(rng, ovr, spec.age) + Math.round(spec.potentialBonus ?? 0));
   const contractYears = spec.age <= 19 ? rng.int(2, 4) : rng.int(1, GENERATION.maxContractYears);
 
@@ -73,6 +80,8 @@ export function generatePlayer(rng: Rng, spec: PlayerSpec): Player {
     regionId: region.id,
     birthYear: spec.season - spec.age,
     role: spec.role,
+    position,
+    ...(altPositions.length ? { altPositions } : {}),
     attrs,
     potential,
     teamId: spec.teamId,

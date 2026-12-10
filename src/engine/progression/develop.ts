@@ -3,7 +3,7 @@
  * potential, players past their peak decline, everyone with some randomness.
  */
 
-import { OVR_WEIGHTS, PROGRESSION, RETIREMENT } from '../config';
+import { POSITION_WEIGHTS, PROGRESSION, RETIREMENT } from '../config';
 import { clampRating, computeOvr, playerOvr } from '../ratings';
 import type { Rng } from '../rng';
 import { ATTRIBUTE_KEYS, type AttributeKey, type Player } from '../types';
@@ -34,7 +34,7 @@ export function developPlayer(p: Player, age: number, rng: Rng): number {
   if (age <= PROGRESSION.potentialDriftMaxAge) {
     p.potential = Math.round(p.potential + rng.normal(0, PROGRESSION.potentialDriftSd));
   }
-  const after = computeOvr(p.attrs, p.role);
+  const after = computeOvr(p.attrs, p.position);
   p.potential = Math.min(95, Math.max(p.potential, after));
   // After the peak, potential follows the current level (no regrowth).
   if (!byAge(PROGRESSION.growthShare, age)) p.potential = after;
@@ -47,7 +47,7 @@ export function developPlayer(p: Player, age: number, rng: Rng): number {
  * (attributes outside the role weights still move, with their factor).
  */
 export function applyChange(p: Player, delta: number, factor: (k: AttributeKey) => number, rng: Rng, noiseSd: number): void {
-  const weights = OVR_WEIGHTS[p.role];
+  const weights = POSITION_WEIGHTS[p.position];
   let weighted = 0;
   for (const k of ATTRIBUTE_KEYS) weighted += (weights[k] ?? 0) * factor(k);
   const scale = weighted > 0 ? 1 / weighted : 1;

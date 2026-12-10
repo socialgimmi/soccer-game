@@ -15,7 +15,7 @@ import { squadOf } from '../../engine/league/game';
 import { playerOvr } from '../../engine/ratings';
 import type { IntlMatch } from '../../engine/types';
 import { useGame } from '../../store/gameStore';
-import { Ovr, RoleBadge } from '../components/Badges';
+import { Ovr, PosBadge } from '../components/Badges';
 import { Flag } from '../components/Flag';
 import { PlayerCell, PlayerLink, TeamLink } from '../components/Links';
 import { Card, PageHead, Tabs } from '../components/Page';
@@ -277,7 +277,7 @@ export function NationsPage() {
                     {squad.map((p) => (
                       <tr key={p.id} className={p.teamId === game.meta.userTeamId ? 'user-row' : undefined}>
                         <td>
-                          <RoleBadge role={p.role} />
+                          <PosBadge pos={p.position} />
                         </td>
                         <td>
                           <PlayerLink player={p} />

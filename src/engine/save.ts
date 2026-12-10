@@ -1,7 +1,8 @@
 import { SAVE_VERSION } from './league/game';
-import { clampRating } from './ratings';
+import { clampRating, computeOvr } from './ratings';
 import { emptyIntl } from './intl/intl';
-import type { Attributes, GameState } from './types';
+import { POSITION_ROLE, positionsOfRole, squadPosition } from './positions';
+import { type Attributes, type GameState, type Player, type Position } from './types';
 
 export class SaveFormatError extends Error {}
 
@@ -22,6 +23,7 @@ export function migrate(raw: GameState): GameState {
   }
   if (raw.meta.version < 5) for (const p of Object.values(raw.players)) p.attrs = expandAttributes(p.attrs as unknown as OldAttributes, p.id);
   if (raw.meta.version < 6) migrateTo6(raw);
+  if (raw.meta.version < 7) migrateTo7(raw);
   raw.meta.version = SAVE_VERSION;
   return raw;
 }
@@ -47,6 +49,53 @@ function migrateTo6(raw: GameState): void {
     const p = raw.players[tr.playerId];
     if (!p) continue;
     (p.moves ??= []).push({ season: tr.season, fromTeamId: tr.fromTeamId, toTeamId: tr.toTeamId, fee: tr.fee, loan: tr.loan });
+  }
+}
+
+/**
+ * Version 6 -> 7: playing positions. Each club's players of a role are
+ * spread over the role's positions like a generated squad (two full backs,
+ * centre backs, a holding midfielder...), each player going where his
+ * attributes rate him best; free agents take their best position. A second
+ * position is learned when his attributes rate him almost as well there.
+ */
+export function migrateTo7(raw: GameState): void {
+  const groups = new Map<string, Player[]>();
+  for (const p of Object.values(raw.players)) {
+    if (p.position) continue;
+    const key = p.teamId === null || p.retired ? `free:${p.id}` : `${p.teamId}:${p.squad}:${p.role}`;
+    const list = groups.get(key) ?? [];
+    list.push(p);
+    groups.set(key, list);
+  }
+  for (const list of groups.values()) {
+    const role = list[0].role;
+    const options = positionsOfRole(role);
+    if (list.length === 1) {
+      const p = list[0];
+      p.position = options.reduce((a, b) => (computeOvr(p.attrs, b) > computeOvr(p.attrs, a) ? b : a));
+      continue;
+    }
+    // Greedy: repeatedly the (player, open place) pair with the highest rating.
+    const places: Position[] = list.map((_, i) => squadPosition(role, i));
+    const pairs: { p: Player; i: number; r: number }[] = [];
+    for (const p of list) places.forEach((pos, i) => pairs.push({ p, i, r: computeOvr(p.attrs, pos) }));
+    pairs.sort((a, b) => b.r - a.r || a.p.id - b.p.id || a.i - b.i);
+    const taken = new Set<number>();
+    for (const { p, i } of pairs) {
+      if (p.position || taken.has(i)) continue;
+      p.position = places[i];
+      taken.add(i);
+    }
+  }
+  for (const p of Object.values(raw.players)) {
+    p.role = POSITION_ROLE[p.position];
+    const own = computeOvr(p.attrs, p.position);
+    const alts = positionsOfRole(p.role)
+      .filter((q) => q !== p.position && computeOvr(p.attrs, q) >= own - 1)
+      .slice(0, 2);
+    if (alts.length) p.altPositions = alts;
+    p.potential = Math.max(p.potential, own);
   }
 }
 

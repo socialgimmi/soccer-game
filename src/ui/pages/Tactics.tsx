@@ -1,19 +1,26 @@
 import { AlertTriangle, Wand2 } from 'lucide-react';
 import { useState } from 'react';
-import { autoTactics, isAvailable, roleRating, slotRating } from '../../engine/ai/lineup';
-import { LINEUP, ROLE_FIT } from '../../engine/config';
+import { autoTactics, isAvailable, positionRating, slotRating } from '../../engine/ai/lineup';
+import { LINEUP } from '../../engine/config';
+import { POSITION_LABEL, POSITION_NAME, positionFit } from '../../engine/positions';
+import { computeOvr } from '../../engine/ratings';
 import { FORMATIONS, formationGroups } from '../../engine/formations';
 import { squadOf } from '../../engine/league/game';
 import { familiarity } from '../../engine/training/training';
 import { playerOvr } from '../../engine/ratings';
 import type { FormationId, Player, Tactics } from '../../engine/types';
 import { useGame, useGameStore } from '../../store/gameStore';
-import { FitnessBar, Ovr, RoleBadge, StatusBadges } from '../components/Badges';
+import { FitnessBar, Ovr, PosBadge, StatusBadges } from '../components/Badges';
 import { Face } from '../components/Face';
 import { PlayerCell } from '../components/Links';
 import { Card, PageHead } from '../components/Page';
 import { Pitch } from '../components/Pitch';
 import { shortName, textRatingClass } from '../format';
+
+/** Starters with their slot index. */
+function starters0(lineup: (number | null)[], byId: Map<number, Player>) {
+  return lineup.map((id, i) => ({ p: id === null ? undefined : byId.get(id), i }));
+}
 
 type Selection = { kind: 'slot'; index: number } | { kind: 'player'; id: number } | null;
 const TIRED = 75;
@@ -77,21 +84,22 @@ export function TacticsPage() {
   const toBench = (id: number) => benchIds.length < LINEUP.benchSize && update({ bench: [...benchIds, id] });
   const fromBench = (id: number) => update({ bench: benchIds.filter((x) => x !== id) });
 
-  const selectedSlotRole = sel?.kind === 'slot' ? slots[sel.index].role : null;
+  const selectedSlotPos = sel?.kind === 'slot' ? slots[sel.index].pos : null;
   const lineupRating = tactics.lineup.reduce<number>((s, id, i) => {
     const p = id === null ? undefined : byId.get(id);
-    return s + (p ? slotRating(p, slots[i].role) : 0);
+    return s + (p ? slotRating(p, slots[i].pos) : 0);
   }, 0);
+  const outOfPosition = starters0(tactics.lineup, byId).filter(({ p, i }) => p && positionFit(p, slots[i].pos) < 0.9);
   const starters = tactics.lineup.map((id) => (id === null ? undefined : byId.get(id)));
   const tired = starters.filter((p): p is Player => !!p && isAvailable(p) && p.fitness < TIRED);
   const problems = starters.filter((p) => !p || !isAvailable(p));
 
   const playerRow = (p: Player, where: 'bench' | 'reserve') => {
-    const r = selectedSlotRole ? Math.round(slotRating(p, selectedSlotRole)) : null;
+    const r = selectedSlotPos ? Math.round(slotRating(p, selectedSlotPos)) : null;
     return (
       <tr key={p.id} className={`clickable ${sel?.kind === 'player' && sel.id === p.id ? 'selected' : ''} ${!isAvailable(p) ? 'unavailable' : ''}`} onClick={() => clickPlayer(p.id)}>
         <td>
-          <PlayerCell game={game} player={p} size={28} short sub={<RoleBadge role={p.role} />} />
+          <PlayerCell game={game} player={p} size={28} short sub={<PosBadge pos={p.position} alt={p.altPositions} />} />
         </td>
         <td className="num">
           <Ovr value={playerOvr(p)} />
@@ -153,6 +161,13 @@ export function TacticsPage() {
           <AlertTriangle size={18} /> {problems.length} titolari non disponibili: prima della partita verranno sostituiti automaticamente.
         </div>
       )}
+      {outOfPosition.length > 0 && (
+        <div className="notice warn" data-testid="out-of-position">
+          <AlertTriangle size={18} /> Fuori posizione:{' '}
+          {outOfPosition.map(({ p, i }) => `${shortName(p!)} (${POSITION_LABEL[p!.position]} schierato ${POSITION_LABEL[slots[i].pos]})`).join(', ')}. Rendono meno
+          che nel loro ruolo naturale.
+        </div>
+      )}
       {tired.length > 0 && (
         <div className="notice warn" data-testid="tired-warning">
           <AlertTriangle size={18} /> Titolari stanchi (sotto il {TIRED}%): {tired.map(shortName).join(', ')}. Rendono meno: falli riposare
@@ -167,16 +182,20 @@ export function TacticsPage() {
           renderSlot={(i) => {
             const p = starters[i];
             if (!p) return <span className="slot-empty">vuoto</span>;
-            const role = slots[i].role;
-            const off = p.role !== role;
-            const r = Math.round(slotRating(p, role));
+            const pos = slots[i].pos;
+            const fit = positionFit(p, pos);
+            const off = fit < 1;
+            const r = Math.round(slotRating(p, pos));
+            const title = off
+              ? `${POSITION_NAME[p.position]} schierato come ${POSITION_NAME[pos].toLowerCase()}: ${computeOvr(p.attrs, pos)} × ${fit.toFixed(2)} = ${Math.round(positionRating(p, pos))}`
+              : `${POSITION_NAME[pos]}: ${r}`;
             return (
               <>
                 <Face player={p} season={game.meta.season} colors={team.colors} size={36} />
                 <span className="slot-name">{p.lastName}</span>
-                <span className={`slot-rating ${off ? 'off-role' : ''}`} title={off ? `Fuori ruolo (${p.role}): ${Math.round(roleRating(p, role))} × ${ROLE_FIT[p.role][role]}` : undefined}>
+                <span className={`slot-rating ${fit < 0.9 ? 'off-role' : ''}`} title={title}>
                   {r}
-                  {off ? ` · ${p.role}` : ''}
+                  {off ? ` · ${POSITION_LABEL[p.position]}` : ''}
                 </span>
                 {!isAvailable(p) && <span className="slot-warn">!</span>}
               </>
@@ -198,7 +217,12 @@ export function TacticsPage() {
               </table>
             </div>
           </Card>
-          {selectedSlotRole && <p className="muted small">La terza colonna mostra il rendimento nel ruolo selezionato ({selectedSlotRole}).</p>}
+          {selectedSlotPos && (
+            <p className="muted small">
+              La terza colonna mostra il rendimento nella posizione selezionata ({POSITION_NAME[selectedSlotPos].toLowerCase()}): gli attributi
+              pesati per quella posizione, ridotti se il giocatore non ci gioca abitualmente.
+            </p>
+          )}
         </div>
       </div>
     </>

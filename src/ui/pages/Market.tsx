@@ -1,14 +1,15 @@
 import { Search, Star } from 'lucide-react';
+import { matchesPosition, PositionFilter, positionOrder, type PositionFilterValue } from '../components/PositionFilter';
 import { useState } from 'react';
 import { askingPrice } from '../../engine/market/negotiation';
 import { toggleShortlist } from '../../engine/market/negotiation';
 import { joiningSalary } from '../../engine/market/transfers';
 import { windowStatus } from '../../engine/market/window';
 import { ageOf, playerOvr } from '../../engine/ratings';
-import { ROLES, type Player, type Role } from '../../engine/types';
+import type { Player } from '../../engine/types';
 import { useGame, useGameStore } from '../../store/gameStore';
 import { BidModal } from '../components/BidModal';
-import { Ovr, RoleBadge, StatusBadges } from '../components/Badges';
+import { Ovr, PosBadge, StatusBadges } from '../components/Badges';
 import { PlayerCell, TeamLink } from '../components/Links';
 import { PageHead, Tabs } from '../components/Page';
 import { PotentialCell } from '../components/RosterTable';
@@ -26,7 +27,7 @@ export function MarketPage() {
   const game = useGame();
   const mutate = useGameStore((s) => s.mutate);
   const [origin, setOrigin] = useState<Origin>('tutti');
-  const [role, setRole] = useState<Role | ''>('');
+  const [role, setRole] = useState<PositionFilterValue>('');
   const [maxPrice, setMaxPrice] = useState('');
   const [minOvr, setMinOvr] = useState('');
   const [maxAge, setMaxAge] = useState('');
@@ -53,7 +54,7 @@ export function MarketPage() {
               ? shortlist.has(p.id)
               : p.teamId !== null,
     )
-    .filter((p) => (!role || p.role === role) && playerOvr(p) >= (minOvr ? Number(minOvr) : 0) && askingPrice(game, p) <= max)
+    .filter((p) => matchesPosition(p, role) && playerOvr(p) >= (minOvr ? Number(minOvr) : 0) && askingPrice(game, p) <= max)
     .filter(
       (p) =>
         !league ||
@@ -86,12 +87,7 @@ export function MarketPage() {
         />
       </div>
       <div className="toolbar">
-        <select value={role} onChange={(e) => setRole(e.target.value as Role | '')} aria-label="Ruolo">
-          <option value="">Tutti i ruoli</option>
-          {ROLES.map((r) => (
-            <option key={r}>{r}</option>
-          ))}
-        </select>
+        <PositionFilter value={role} onChange={setRole} />
         <select value={league} onChange={(e) => setLeague(e.target.value)} aria-label="Campionato" data-testid="market-league">
           <option value="">Tutti i campionati</option>
           {[...new Set(activeLeagues(game).map((l) => l.country))].map((c) => (
@@ -170,8 +166,8 @@ export function MarketPage() {
             {
               key: 'role',
               label: 'Ruolo',
-              sort: (p) => p.role,
-              render: (p) => <RoleBadge role={p.role} />,
+              sort: (p) => positionOrder(p),
+              render: (p) => <PosBadge pos={p.position} alt={p.altPositions} />,
             },
             {
               key: 'ovr',

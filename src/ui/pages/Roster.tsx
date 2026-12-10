@@ -1,4 +1,5 @@
 import { Tag } from 'lucide-react';
+import { POSITION_LABEL } from '../../engine/positions';
 import { loanedOut, squadOf } from '../../engine/league/game';
 import { toggleTransferList } from '../../engine/market/negotiation';
 import { useGame, useGameStore } from '../../store/gameStore';
@@ -32,7 +33,7 @@ export function RosterPage() {
             <div className="stack" style={{ gap: 8 }}>
               {away.map((p) => (
                 <div key={p.id} className="row">
-                  <PlayerCell game={game} player={p} sub={<span>{p.role}</span>} />
+                  <PlayerCell game={game} player={p} sub={<span>{POSITION_LABEL[p.position]}</span>} />
                   <span className="muted small">
                     presso {game.teams[p.teamId!].name} fino al {seasonLabel(p.loan!.untilSeason)}
                   </span>

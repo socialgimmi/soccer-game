@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from 'react';
+import { matchesPosition, PositionFilter, positionOrder, type PositionFilterValue } from './PositionFilter';
 import { playerSeasonTotals } from '../../engine/league/stats';
 import { ageOf, playerOvr } from '../../engine/ratings';
-import { ATTRIBUTE_KEYS, ROLES, type AttributeKey, type GameState, type Player, type Role } from '../../engine/types';
+import { ATTRIBUTE_KEYS, type AttributeKey, type GameState, type Player } from '../../engine/types';
 import { scoutedPotential } from '../../engine/youth/academy';
 import { ATTRIBUTE_LABEL, ATTRIBUTE_SHORT, money, ratingClass, seasonLabel, textRatingClass } from '../format';
-import { FitnessBar, Ovr, RoleBadge, StatusBadges } from './Badges';
+import { FitnessBar, Ovr, PosBadge, StatusBadges } from './Badges';
 import { PlayerCell } from './Links';
 import { SortableTable, type Column } from './SortableTable';
 
-const ROLE_ORDER: Record<Role, number> = { POR: 0, DIF: 1, CEN: 2, ATT: 3 };
 const OUTFIELD_ATTRS = ATTRIBUTE_KEYS.filter((k) => k !== 'diving' && k !== 'handling' && k !== 'reflexes');
 const GK_ATTRS: AttributeKey[] = ['diving', 'handling', 'reflexes', 'positioning', 'passing', 'composure', 'strength'];
 
@@ -27,16 +27,16 @@ interface Props {
 }
 
 export function RosterTable({ game, players, actions, testId = 'roster' }: Props) {
-  const [role, setRole] = useState<Role | ''>('');
+  const [role, setRole] = useState<PositionFilterValue>('');
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'generale' | 'attributi' | 'statistiche' | 'contratti'>('generale');
   const season = game.meta.season;
   const q = query.trim().toLowerCase();
-  const rows = players.filter((p) => (!role || p.role === role) && (!q || `${p.firstName} ${p.lastName}`.toLowerCase().includes(q)));
+  const rows = players.filter((p) => matchesPosition(p, role) && (!q || `${p.firstName} ${p.lastName}`.toLowerCase().includes(q)));
 
   const base: Column<Player>[] = [
     { key: 'name', label: 'Giocatore', sort: (p) => p.lastName, render: (p) => <PlayerCell game={game} player={p} sub={<span>{ageOf(p, season)} anni</span>} /> },
-    { key: 'role', label: 'Ruolo', sort: (p) => ROLE_ORDER[p.role] * 1000 - playerOvr(p), render: (p) => <RoleBadge role={p.role} /> },
+    { key: 'role', label: 'Ruolo', sort: (p) => positionOrder(p) * 1000 - playerOvr(p), render: (p) => <PosBadge pos={p.position} alt={p.altPositions} /> },
     { key: 'ovr', label: 'OVR', title: 'Valutazione complessiva', numeric: true, sort: (p) => playerOvr(p), render: (p) => <Ovr value={playerOvr(p)} /> },
   ];
   let middle: Column<Player>[];
@@ -80,14 +80,7 @@ export function RosterTable({ game, players, actions, testId = 'roster' }: Props
   return (
     <>
       <div className="toolbar">
-        <select value={role} onChange={(e) => setRole(e.target.value as Role | '')} aria-label="Ruolo">
-          <option value="">Tutti i ruoli</option>
-          {ROLES.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>
+        <PositionFilter value={role} onChange={setRole} />
         <input className="search" placeholder="Cerca giocatore" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Cerca" />
         <div className="tabs">
           {(['generale', 'attributi', 'statistiche', 'contratti'] as const).map((v) => (
