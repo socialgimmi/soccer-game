@@ -18,6 +18,7 @@ export function StatusBadges({ p, season }: { p: Player; season?: number }) {
         </span>
       )}
       {p.suspension > 0 && <span className="badge susp">Squal. {p.suspension}</span>}
+      {p.intlAway && <span className="badge loan" title="Impegnato con la nazionale in Coppa d'Africa">Nazionale</span>}
       {p.loan && <span className="badge loan">Prestito</span>}
       {p.transferListed && <span className="badge listed">In vendita</span>}
       {season !== undefined && p.squad === 'senior' && p.contract.expiresSeason <= season && <span className="badge">Scade</span>}

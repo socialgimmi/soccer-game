@@ -1,7 +1,8 @@
 import { AlertTriangle, ArrowRight, Handshake, Info, Sprout } from 'lucide-react';
 import { clubPayroll, projectedRevenue } from '../../engine/finance/finance';
 import { squadOf, youthOf } from '../../engine/league/game';
-import { nextRound, seasonFixtures } from '../../engine/league/round';
+import { EURO_BY_ID, isEuroComp, STAGE_LABEL, teamEuroComp } from '../../engine/europe/europe';
+import { nextRound, nextUserFixture, seasonFixtures } from '../../engine/league/round';
 import { computeStandings } from '../../engine/league/standings';
 import { seasonLeaders } from '../../engine/league/stats';
 import { expiringPlayers } from '../../engine/market/contracts';
@@ -29,8 +30,10 @@ export function Dashboard() {
   const pos = table.findIndex((r) => r.teamId === user);
   const row = table[pos];
   const mine = seasonFixtures(game).filter((f) => f.homeId === user || f.awayId === user);
-  const next = mine.find((f) => f.result === null);
+  // Next match in any competition (league or European).
+  const next = nextUserFixture(game);
   const last = mine.filter((f) => f.result !== null).slice(-5).reverse();
+  const euroComp = teamEuroComp(game, user);
   const around = [pos - 2, pos - 1, pos, pos + 1, pos + 2].map((i) => Math.max(0, Math.min(table.length - 1, i))).filter((v, i, a) => a.indexOf(v) === i);
   const squad = squadOf(game, user);
   const unavailable = squad.filter((p) => p.injury || p.suspension > 0);
@@ -65,6 +68,7 @@ export function Dashboard() {
           <Stat label="Posizione" value={row && row.played > 0 ? `${pos + 1}°` : '–'} delta={row ? `${row.points} punti` : undefined} />
           <Stat label="Forza XI" value={avgOvr} />
           <Stat label="Cassa" value={money(team.finances.cash)} />
+          {euroComp && <Stat label="Europa" value={<a href={href('/europa')}>{EURO_BY_ID[euroComp].short}</a>} />}
         </div>
       </div>
 
@@ -93,7 +97,10 @@ export function Dashboard() {
           {next ? (
             <div className="stack" style={{ alignItems: 'center', gap: 10 }}>
               <span className="muted small">
-                Giornata {next.round} · {next.homeId === user ? 'in casa' : 'in trasferta'}
+                {isEuroComp(next.competitionId)
+                  ? `${EURO_BY_ID[next.competitionId].name} · ${next.stage === 'lp' ? `giornata ${next.round}` : STAGE_LABEL[next.stage ?? 'lp']}${next.leg ? (next.leg === 1 ? ' (andata)' : ' (ritorno)') : ''}`
+                  : `Giornata ${next.round}`}{' '}
+                · {next.neutral ? 'campo neutro' : next.homeId === user ? 'in casa' : 'in trasferta'}
               </span>
               <div className="row" style={{ justifyContent: 'center', gap: 18 }}>
                 <span className="stack" style={{ alignItems: 'center', gap: 6 }}>

@@ -14,7 +14,7 @@ export function Schedule() {
   const [mineOnly, setMineOnly] = useState(false);
   const user = game.meta.userTeamId;
   const fixtures = mineOnly
-    ? seasonFixtures(game).filter((f) => f.homeId === user || f.awayId === user)
+    ? game.fixtures.filter((f) => f.season === game.meta.season && (f.homeId === user || f.awayId === user)).sort((a, b) => a.day - b.day)
     : seasonFixtures(game, comp).filter((f) => f.round === round);
   const changeComp = (c: string) => {
     setComp(c);

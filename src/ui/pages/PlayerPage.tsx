@@ -1,6 +1,8 @@
 import type { GameState } from '../../engine/types';
 import { Star } from 'lucide-react';
 import { useState } from 'react';
+import { EURO_BY_ID, isEuroComp } from '../../engine/europe/europe';
+import { LEAGUE_BY_ID, leagueOfCompetition } from '../../engine/leagues/leagues';
 import { sumStats } from '../../engine/league/stats';
 import { loanOut, quickSale, toggleShortlist, toggleTransferList } from '../../engine/market/negotiation';
 import { releasePlayer } from '../../engine/market/transfers';
@@ -37,13 +39,23 @@ export function PlayerPage({ playerId }: { playerId: number }) {
   const shortlisted = game.shortlist.includes(p.id);
 
   const groups = new Map<string, PlayerSeasonStats[]>();
-  for (const s of p.stats) groups.set(`${s.season}:${s.teamId}`, [...(groups.get(`${s.season}:${s.teamId}`) ?? []), s]);
-  const seasons = [...groups.values()].map((lines) => ({ season: lines[0].season, teamId: lines[0].teamId, t: sumStats(lines) })).sort((a, b) => b.season - a.season);
+  for (const s of p.stats) {
+    const key = `${s.season}:${s.teamId}:${s.competitionId}`;
+    groups.set(key, [...(groups.get(key) ?? []), s]);
+  }
+  const seasons = [...groups.values()]
+    .map((lines) => ({ season: lines[0].season, teamId: lines[0].teamId, comp: lines[0].competitionId, t: sumStats(lines) }))
+    .sort((a, b) => b.season - a.season || Number(isEuroComp(a.comp)) - Number(isEuroComp(b.comp)));
+  const dayOf = new Map(game.fixtures.map((f) => [f.id, f.day]));
+  const moves = [...(p.moves ?? [])].reverse();
+  const moveKind = (m: NonNullable<typeof p.moves>[number]) =>
+    m.loan === 'start' ? 'Prestito' : m.loan === 'end' ? 'Rientro dal prestito' : m.toTeamId === null ? 'Svincolato' : m.fromTeamId === null ? 'Da svincolato' : 'Trasferimento';
+  const nationSquad = game.intl.nations[p.regionId]?.squad.includes(p.id) ?? false;
   const career = sumStats(p.stats);
   const evolution = [...p.history.map((h) => ({ label: String(h.season).slice(2), value: h.ovr })), { label: 'Ora', value: ovr }];
   const matches = Object.values(game.results)
     .filter((m) => m.players.some((l) => l.playerId === p.id))
-    .sort((a, b) => b.round - a.round)
+    .sort((a, b) => (dayOf.get(b.fixtureId) ?? b.round) - (dayOf.get(a.fixtureId) ?? a.round))
     .slice(0, 8);
 
   const run = async (fn: (g: GameState) => { ok: boolean; message?: string; reason?: string }, okText?: string) => {
@@ -190,6 +202,7 @@ export function PlayerPage({ playerId }: { playerId: number }) {
                 <tr>
                   <th>Stagione</th>
                   <th>Squadra</th>
+                  <th>Comp.</th>
                   <th className="num">PG</th>
                   <th className="num">Gol</th>
                   <th className="num">Ass.</th>
@@ -199,11 +212,12 @@ export function PlayerPage({ playerId }: { playerId: number }) {
               </thead>
               <tbody>
                 {seasons.map((s) => (
-                  <tr key={`${s.season}-${s.teamId}`}>
+                  <tr key={`${s.season}-${s.teamId}-${s.comp}`}>
                     <td>{seasonLabel(s.season)}</td>
                     <td>
                       <TeamLink team={game.teams[s.teamId]} short size={16} />
                     </td>
+                    <td className="small muted">{isEuroComp(s.comp) ? EURO_BY_ID[s.comp].short : (LEAGUE_BY_ID[leagueOfCompetition(s.comp)]?.short ?? s.comp)}</td>
                     <td className="num">{s.t.appearances}</td>
                     <td className="num">{s.t.goals}</td>
                     <td className="num">{s.t.assists}</td>
@@ -214,6 +228,7 @@ export function PlayerPage({ playerId }: { playerId: number }) {
                 {seasons.length > 1 && (
                   <tr className="total-row">
                     <td>Carriera</td>
+                    <td />
                     <td />
                     <td className="num">{career.appearances}</td>
                     <td className="num">{career.goals}</td>
@@ -244,7 +259,7 @@ export function PlayerPage({ playerId }: { playerId: number }) {
                   const opp = game.teams[l.teamId === m.homeId ? m.awayId : m.homeId];
                   return (
                     <tr key={m.fixtureId}>
-                      <td className="muted">G{m.round}</td>
+                      <td className="muted">{isEuroComp(m.competitionId) ? EURO_BY_ID[m.competitionId].short : `G${m.round}`}</td>
                       <td>
                         {l.teamId === m.homeId ? 'vs' : '@'} <TeamLink team={opp} short size={16} />
                       </td>
@@ -264,6 +279,64 @@ export function PlayerPage({ playerId }: { playerId: number }) {
               </tbody>
             </table>
           )}
+        </Card>
+      </div>
+      <div className="grid grid-2" style={{ marginTop: 16 }}>
+        <Card title="Storico trasferimenti" flush>
+          <div className="table-wrap">
+            <table data-testid="player-transfers" className="compact">
+              <thead>
+                <tr>
+                  <th>Stagione</th>
+                  <th>Operazione</th>
+                  <th>Da</th>
+                  <th>A</th>
+                  <th className="num">Cifra</th>
+                </tr>
+              </thead>
+              <tbody>
+                {moves.map((m, i) => (
+                  <tr key={i}>
+                    <td>{seasonLabel(m.season)}</td>
+                    <td>{moveKind(m)}</td>
+                    <td>{m.fromTeamId !== null ? <TeamLink team={game.teams[m.fromTeamId]} short size={16} /> : <span className="muted">Svincolato</span>}</td>
+                    <td>{m.toTeamId !== null ? <TeamLink team={game.teams[m.toTeamId]} short size={16} /> : <span className="muted">Svincolato</span>}</td>
+                    <td className="num">{m.fee > 0 ? money(m.fee) : m.loan ? '–' : m.fromTeamId !== null && m.toTeamId !== null ? 'Gratis' : '–'}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td>{seasonLabel(p.joinedSeason)}</td>
+                  <td colSpan={4} className="muted">
+                    {p.moves && p.moves.length > 0 ? 'Inizio carriera' : 'Nessun trasferimento: '}
+                    {p.squad === 'youth' || (p.history[0]?.age ?? 99) <= 19 ? ' cresciuto nel vivaio' : ''}
+                    {p.moves && p.moves.length > 0 && p.moves[0].fromTeamId !== null ? ` al ${game.teams[p.moves[0].fromTeamId].name}` : ''}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </Card>
+        <Card title="Nazionale">
+          <dl className="kv">
+            <dt>Nazionalità</dt>
+            <dd>
+              <a href={href('/nazionali')}>
+                <Flag regionId={p.regionId} size={16} /> {regionName(p.regionId)}
+              </a>
+            </dd>
+            <dt>Presenze</dt>
+            <dd>{p.caps ?? 0}</dd>
+            <dt>Gol</dt>
+            <dd>{p.intlGoals ?? 0}</dd>
+            <dt>Ultima convocazione</dt>
+            <dd>{nationSquad ? 'Convocato' : 'Non convocato'}</dd>
+            {p.intlAway && (
+              <>
+                <dt>Ora</dt>
+                <dd>Impegnato in Coppa d'Africa</dd>
+              </>
+            )}
+          </dl>
         </Card>
       </div>
       {bid && <BidModal player={p} onClose={() => setBid(false)} />}

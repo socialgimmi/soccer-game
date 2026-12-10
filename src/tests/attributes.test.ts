@@ -1,3 +1,4 @@
+import { SAVE_VERSION } from '../engine/league/game';
 import { describe, expect, it } from 'vitest';
 import { createGame } from '../engine/league/game';
 import { playerOvr } from '../engine/ratings';
@@ -35,7 +36,7 @@ describe('player attributes', () => {
       };
     }
     const converted = migrate(old);
-    expect(converted.meta.version).toBe(5);
+    expect(converted.meta.version).toBe(SAVE_VERSION);
     let diff = 0;
     for (const p of Object.values(converted.players)) {
       for (const k of ATTRIBUTE_KEYS) expect(typeof p.attrs[k]).toBe('number');

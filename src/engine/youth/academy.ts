@@ -12,11 +12,12 @@ import { playerEcon, wageFactor } from '../leagues/economy';
 import { LEAGUE_BY_ID } from '../leagues/leagues';
 import { squadOf, youthOf } from '../league/game';
 import { addPlayer } from '../league/roster';
-import { maxRoster, transferPlayer } from '../market/transfers';
-import { expectedChange } from '../progression/develop';
+import { loanPlayer, maxRoster, transferPlayer } from '../market/transfers';
+import { isWindowOpen } from '../market/window';
+import { developPlayer, expectedChange } from '../progression/develop';
 import { ageOf, clampRating, computeOvr, playerOvr, roundMoney, salaryDemand } from '../ratings';
 import { Rng } from '../rng';
-import { ATTRIBUTE_KEYS, type AttributeKey, type GameState, type Player, type TrainingFocus } from '../types';
+import { ATTRIBUTE_KEYS, type AttributeKey, type GameState, type Player, type TrainingFocus, type YouthScouting } from '../types';
 import { makeYouthPlayer } from './intake';
 
 /** Default focus for a role. */
@@ -155,9 +156,24 @@ export function academyIntake(state: GameState, rng: Rng): number {
     const youthLevel = team.finances.youthLevel;
     const n = rng.int(YOUTH.perTeamMin, YOUTH.perTeamMax) + (youthLevel >= 4 ? 1 : 0);
     const level = teamLevel(state, team.id) * (1 - YOUTH.leagueLevelWeight) + leagueLevel * YOUTH.leagueLevelWeight;
+    const scouting = team.scouting;
     for (let i = 0; i < n; i++) {
       const league = LEAGUE_BY_ID[team.leagueId];
-      const p = makeYouthPlayer(rng, { id: state.nextPlayerId++, teamId: team.id, level, youthLevel, season: state.meta.season, ctx: league ? leagueContext(league) : undefined });
+      // Scouting preferences steer nationality and role; a network abroad widens the net (a little more potential).
+      const abroad = scouting && scouting.regionId !== 'any' && scouting.regionId !== league?.country;
+      const regionId = scouting && scouting.regionId !== 'any' && rng.chance(YOUTH.scoutRegionChance) ? scouting.regionId : undefined;
+      const role = scouting && scouting.role !== 'any' && rng.chance(YOUTH.scoutRoleChance) ? scouting.role : undefined;
+      const p = makeYouthPlayer(rng, {
+        id: state.nextPlayerId++,
+        teamId: team.id,
+        level,
+        youthLevel,
+        season: state.meta.season,
+        role,
+        regionId,
+        potentialBonus: abroad ? YOUTH.scoutAbroadPotential : 0,
+        ctx: league ? leagueContext(league) : undefined,
+      });
       addPlayer(state, p);
       total++;
       if (team.id === state.meta.userTeamId) {
@@ -234,5 +250,80 @@ export function graduateUserAcademy(state: GameState): void {
   }
   for (const p of trimAcademy(state, userId)) {
     state.news.push({ season: state.meta.season, kind: 'youth', text: `${p.firstName} ${p.lastName} lascia il vivaio (rosa giovanile al completo)`, teamIds: [userId], playerIds: [p.id] });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scouting and development loans
+// ---------------------------------------------------------------------------
+
+
+export function setScouting(state: GameState, teamId: number, scouting: YouthScouting): void {
+  state.teams[teamId].scouting = scouting.regionId === 'any' && scouting.role === 'any' ? undefined : scouting;
+}
+
+/**
+ * Club where an academy player would play first-team football: a CPU club
+ * with room in the squad whose level is a few points above his (he gets
+ * minutes and learns), preferably in his club's country.
+ */
+export function youthLoanTarget(state: GameState, p: Player): number | null {
+  const ovr = playerOvr(p);
+  const home = LEAGUE_BY_ID[state.teams[p.teamId ?? 0]?.leagueId]?.country;
+  let best: { id: number; score: number } | null = null;
+  for (const t of state.teams) {
+    if (t.id === p.teamId || t.id === state.meta.userTeamId) continue;
+    const squad = squadOf(state, t.id);
+    if (squad.length >= GENERATION.maxRoster) continue;
+    const level = teamLevel(state, t.id);
+    const score = Math.abs(level - (ovr + YOUTH.loanLevelGap)) + (LEAGUE_BY_ID[t.leagueId]?.country === home ? 0 : 3);
+    if (!best || score < best.score) best = { id: t.id, score };
+  }
+  return best?.id ?? null;
+}
+
+/** Sends an academy player (old enough) on a season-long development loan. */
+export function loanYouth(state: GameState, playerId: number): YouthAction & { teamId?: number } {
+  const p = state.players[playerId];
+  if (!p || p.squad !== 'youth' || p.teamId !== state.meta.userTeamId) return { ok: false, reason: 'Il giocatore non è nel tuo vivaio.' };
+  if (ageOf(p, state.meta.season) < YOUTH.loanMinAge) return { ok: false, reason: `In prestito solo dai ${YOUTH.loanMinAge} anni.` };
+  if (!isWindowOpen(state)) return { ok: false, reason: 'I prestiti si fanno solo a mercato aperto.' };
+  const to = youthLoanTarget(state, p);
+  if (to === null) return { ok: false, reason: 'Nessun club disponibile.' };
+  loanPlayer(state, p, to, 0);
+  if (p.loan) p.loan.youth = true;
+  state.news.push({
+    season: state.meta.season,
+    kind: 'youth',
+    text: `${p.firstName} ${p.lastName} va in prestito al ${state.teams[to].name} per giocare con continuità`,
+    teamIds: [state.meta.userTeamId, to],
+    playerIds: [p.id],
+  });
+  return { ok: true, teamId: to };
+}
+
+/**
+ * End of season, before loans end: academy players on loan develop like
+ * first-team players, plus a bonus for the minutes they played.
+ */
+export function developYouthLoans(state: GameState, rng: Rng): void {
+  const season = state.meta.season;
+  for (const p of Object.values(state.players)) {
+    if (p.retired || !p.loan?.youth) continue;
+    const apps = p.stats.filter((s) => s.season === season).reduce((a, s) => a + s.appearances, 0);
+    const before = playerOvr(p);
+    developPlayer(p, ageOf(p, season + 1), rng);
+    const sessions = apps >= YOUTH.loanRegularApps ? 2 : apps >= YOUTH.loanRegularApps / 3 ? 1 : 0;
+    for (let i = 0; i < sessions; i++) trainPlayer(p, 5, season, 4, rng);
+    const after = playerOvr(p);
+    if (p.loan.fromTeamId === state.meta.userTeamId && after !== before) {
+      state.news.push({
+        season,
+        kind: 'youth',
+        text: `${p.firstName} ${p.lastName} rientra dal prestito: ${apps} presenze, OVR ${before} → ${after}`,
+        teamIds: [state.meta.userTeamId],
+        playerIds: [p.id],
+      });
+    }
   }
 }

@@ -49,7 +49,11 @@ src/
     match/prepare.ts   dalle tattiche della squadra all'input della partita
     league/            calendario, classifica, nuova partita, giornate, statistiche
     progression/       crescita, declino e ritiri dei giocatori
-    finance/           economia del club: biglietti, merchandising, TV, stipendi, investimenti
+    finance/           economia del club: biglietti, merchandising, diritti TV, premi UEFA,
+                       stipendi, fair play finanziario, storico dei bilanci
+    europe/            coppe europee: qualificazione, fase campionato, spareggi, eliminazione diretta
+    intl/              nazionali: ranking, convocazioni, qualificazioni, Mondiali e tornei continentali
+    training/          allenamento della prima squadra: intensità, indirizzo, intesa sui moduli
     youth/             vivaio: nuovi talenti, allenamento, promozioni, stima del potenziale
     market/            finestre, trattative (offerte, controfferte, prestiti), mercato CPU,
                        contratti e spostamenti dei giocatori
@@ -63,8 +67,9 @@ src/
     components/        layout con barra laterale, volti (Face), stemmi (Crest), bandiere (Flag),
                        tabelle ordinabili, campo, grafici, finestra offerte
     pages/             Home, Panoramica, Rosa, Formazione, Vivaio, Classifica, Calendario,
-                       Statistiche, Cerca giocatori, Trattative, Contratti, Finanze e stadio,
-                       Notizie, Albo d'oro, Partita, Squadra, Giocatore
+                       Statistiche, Coppe europee, Nazionali, Allenamento, Cerca giocatori,
+                       Trattative, Contratti, Finanze e stadio, Notizie, Albo d'oro, Partita,
+                       Squadra, Giocatore
   tests/               test Vitest
 ```
 
@@ -150,6 +155,30 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    la salva con un nuovo numero di revisione e avvisa le altre (BroadcastChannel), che si
    aggiornano subito. Nessuna azione viene persa o sovrascritta, anche mentre un'altra
    scheda sta simulando la stagione.
+
+12. **Coppe europee** (Coppa dei Campioni, Coppa Europa, Coppa Conference, sul modello
+   delle tre coppe UEFA): 36 squadre per coppa, qualificate in base al piazzamento della
+   stagione precedente e al peso del campionato (Italia, Inghilterra, Spagna e Germania 5
+   posti in Coppa dei Campioni...). Fase campionato con 8 avversari diversi da due fasce,
+   poi spareggi (9ª–24ª), ottavi, quarti e semifinali andata e ritorno con rigori, finale
+   secca in campo neutro. Si gioca il martedì/mercoledì tra una giornata e l'altra: il
+   pulsante diventa **Gioca coppa**. Premi di partecipazione, per vittoria/pareggio, per
+   turno e quota ranking; le partite in casa portano incassi extra.
+13. **Ricavi**: i diritti TV del campionato si dividono come nei campionati reali (quota
+   uguale, quota per il piazzamento, quota per bacino d'utenza). Sponsor e budget della
+   dirigenza tengono conto della coppa europea conquistata. A fine stagione il bilancio
+   entra nello **storico**; con stipendi oltre il 90% dei ricavi arriva una multa di fair
+   play finanziario. Puoi decidere quanta parte dei ricavi destinare agli stipendi.
+14. **Vivaio**: osservatori orientati per paese e ruolo (all'estero costa di più ma trovano
+   più potenziale), prestito dei giovani a club di categoria inferiore per farli giocare.
+15. **Allenamento**: intensità (recupero contro crescita e rischio infortuni), indirizzo
+   (attacco, difesa, possesso, fisico, tattica) e intesa con i moduli, che cresce
+   allenandoli e usandoli in partita.
+16. **Nazionali** (gestite dal computer): ranking, qualificazioni nelle soste, Mondiali,
+   Europeo, Copa América e Coppa d'Africa. I convocati tornano stanchi e possono
+   infortunarsi; durante la Coppa d'Africa i giocatori africani mancano per alcune giornate.
+17. **Storico trasferimenti** su ogni pagina giocatore, con presenze per competizione e
+   presenze/gol in nazionale.
 
 Lo stato della partita vive nello store Zustand: il motore lo modifica sul posto e lo store
 incrementa un contatore di revisione per far ridisegnare i componenti (più economico che
@@ -263,6 +292,11 @@ Dopo una modifica lancia `npm test`: la riga `[match stats]` nel log mostra i va
       stipendi e svincolati, sincronizzazione tra più schede
 - [x] Versione 0.4.1: rose CPU più profonde con sostituzione immediata dei ceduti
       (le cessioni non si bloccano più per la rosa corta)
+- [x] Versione 0.5: coppe europee, diritti TV e premi UEFA, fair play finanziario e storico
+      dei bilanci, osservatori e prestiti del vivaio, allenamento della prima squadra,
+      nazionali e tornei internazionali, storico trasferimenti (salvataggi 0.3/0.4 convertiti)
 
-Semplificazioni note: i playoff greci sono ridotti alla stagione regolare; la Serie C
+Semplificazioni note: le coppe europee usano i 10 paesi del gioco, quindi vi partecipa
+gran parte delle squadre di prima divisione; Mondiali ed Europeo hanno 16 squadre;
+i playoff greci sono ridotti alla stagione regolare; la Serie C
 non ha la fase nazionale completa dei playoff (un tabellone unico a eliminazione).

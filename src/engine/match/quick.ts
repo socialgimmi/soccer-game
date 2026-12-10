@@ -49,8 +49,8 @@ const shooterW = (o: { p: Player; role: Role }) => MATCH.shooterWeight[o.role] *
 export function quickSimulateMatch(homeIn: MatchSideInput, awayIn: MatchSideInput, rng: Rng, ctx: MatchContext): MatchResult {
   const home = build(homeIn);
   const away = build(awayIn);
-  const uH = computeUnits(home.starters, homeIn.formation);
-  const uA = computeUnits(away.starters, awayIn.formation);
+  const uH = computeUnits(home.starters, homeIn.formation, homeIn.boost);
+  const uA = computeUnits(away.starters, awayIn.formation, awayIn.boost);
   const homeAdv = ctx.neutral ? 1 : MATCH.homeAdvantage;
   const midBonus = ctx.neutral ? 0 : MATCH.homeMidfieldBonus;
   const minutes = 90 + (MATCH.addedTimeFirstHalf[0] + MATCH.addedTimeFirstHalf[1] + MATCH.addedTimeSecondHalf[0] + MATCH.addedTimeSecondHalf[1]) / 2;

@@ -39,6 +39,14 @@ export interface MatchSideInput {
   bench: Player[];
   /** Multiplier on in-match injury risk (training centre), default 1. */
   injuryFactor?: number;
+  /** Multipliers on the team units (formation familiarity, training focus), default 1. */
+  boost?: UnitBoost;
+}
+
+export interface UnitBoost {
+  attack: number;
+  midfield: number;
+  defense: number;
 }
 
 export interface MatchContext {
@@ -68,6 +76,7 @@ export interface Units {
 interface Side {
   teamId: number;
   injuryFactor: number;
+  boost?: UnitBoost;
   formation: FormationId;
   isHome: boolean;
   onPitch: OnPitch[];
@@ -105,7 +114,7 @@ function effectiveFactor(o: OnPitch): number {
   return ROLE_FIT[o.p.role][o.role] * fitnessFactor(o.energy);
 }
 
-export function computeUnits(onPitch: OnPitch[], formation: FormationId): Units {
+export function computeUnits(onPitch: OnPitch[], formation: FormationId, boost?: UnitBoost): Units {
   let attack = 0;
   let midfield = 0;
   let defense = 0;
@@ -129,9 +138,9 @@ export function computeUnits(onPitch: OnPitch[], formation: FormationId): Units 
   const norm = NORM[formation];
   const style = FORMATION_STYLE[formation];
   return {
-    attack: (attack / norm.attack) * style.attack,
-    midfield: (midfield / norm.midfield) * style.midfield,
-    defense: (defense / norm.defense) * style.defense,
+    attack: (attack / norm.attack) * style.attack * (boost?.attack ?? 1),
+    midfield: (midfield / norm.midfield) * style.midfield * (boost?.midfield ?? 1),
+    defense: (defense / norm.defense) * style.defense * (boost?.defense ?? 1),
     keeper,
   };
 }
@@ -175,6 +184,7 @@ function buildSide(input: MatchSideInput, isHome: boolean, rng: Rng): Side {
   const side: Side = {
     teamId: input.teamId,
     injuryFactor: input.injuryFactor ?? 1,
+    boost: input.boost,
     formation: input.formation,
     isHome,
     onPitch,
@@ -185,7 +195,7 @@ function buildSide(input: MatchSideInput, isHome: boolean, rng: Rng): Side {
     stats: emptyStats(),
     units: { attack: 0, midfield: 0, defense: 0, keeper: 0 },
   };
-  side.units = computeUnits(onPitch, input.formation);
+  side.units = computeUnits(onPitch, input.formation, input.boost);
   return side;
 }
 
@@ -397,8 +407,8 @@ export function simulateMatch(
 
   const playMinute = (secondHalf: boolean) => {
     minutesPlayed++;
-    home.units = computeUnits(home.onPitch, home.formation);
-    away.units = computeUnits(away.onPitch, away.formation);
+    home.units = computeUnits(home.onPitch, home.formation, home.boost);
+    away.units = computeUnits(away.onPitch, away.formation, away.boost);
 
     const pHome = 1 / (1 + Math.exp(-(home.units.midfield + midBonus - away.units.midfield) / MATCH.possessionScale));
     possessionHome += pHome;

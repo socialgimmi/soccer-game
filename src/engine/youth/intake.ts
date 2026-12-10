@@ -13,6 +13,10 @@ export function makeYouthPlayer(
     youthLevel: number;
     season: number;
     role?: Role;
+    /** Nationality (scouting abroad); otherwise mostly local. */
+    regionId?: string;
+    /** Extra potential (scouting network). */
+    potentialBonus?: number;
     ctx?: { homeRegionId: string; homeShare: number; wageFactor: number; valueFactor: number };
   },
 ): Player {
@@ -27,8 +31,9 @@ export function makeYouthPlayer(
     season: opts.season,
     teamId: opts.teamId,
     squad: 'youth',
-    potentialBonus: bonus * YOUTH.levelPotentialBonus,
+    potentialBonus: bonus * YOUTH.levelPotentialBonus + (opts.potentialBonus ?? 0),
     ...(opts.ctx ?? {}),
+    regionId: opts.regionId,
     // Academy players are mostly local.
     homeShare: Math.min(0.95, (opts.ctx?.homeShare ?? 0.55) + 0.2),
   });

@@ -1,5 +1,6 @@
 import { SAVE_VERSION } from './league/game';
 import { clampRating } from './ratings';
+import { emptyIntl } from './intl/intl';
 import type { Attributes, GameState } from './types';
 
 export class SaveFormatError extends Error {}
@@ -20,8 +21,33 @@ export function migrate(raw: GameState): GameState {
     throw new SaveFormatError('Salvataggio di una versione precedente con un solo campionato: non è compatibile con il nuovo mondo a più campionati. Inizia una nuova carriera.');
   }
   if (raw.meta.version < 5) for (const p of Object.values(raw.players)) p.attrs = expandAttributes(p.attrs as unknown as OldAttributes, p.id);
+  if (raw.meta.version < 6) migrateTo6(raw);
   raw.meta.version = SAVE_VERSION;
   return raw;
+}
+
+/**
+ * Version 5 -> 6: European competitions, national teams, training, accounts
+ * history. New fields get their defaults; players' transfer histories are
+ * rebuilt from the transfer log. European competitions start next season.
+ */
+function migrateTo6(raw: GameState): void {
+  raw.europe ??= [];
+  raw.intl ??= emptyIntl();
+  raw.intl.qualifiers ??= [];
+  for (const t of raw.teams) {
+    for (const l of [t.finances.ledger, t.finances.lastLedger]) {
+      if (!l) continue;
+      l.uefa ??= 0;
+      l.fines ??= 0;
+    }
+    t.familiarity ??= { [t.tactics.formation]: 100 };
+  }
+  for (const tr of raw.transfers) {
+    const p = raw.players[tr.playerId];
+    if (!p) continue;
+    (p.moves ??= []).push({ season: tr.season, fromTeamId: tr.fromTeamId, toTeamId: tr.toTeamId, fee: tr.fee, loan: tr.loan });
+  }
 }
 
 /** Attributes of saves up to version 4. */

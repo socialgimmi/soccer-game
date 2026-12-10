@@ -1,13 +1,15 @@
 import { makeSponsorOffers, startSeasonFinances } from '../finance/finance';
 import { autoTactics } from '../ai/lineup';
 import { competitionIdOf, dayOfRound, GROUP_LABELS, LEAGUES, type LeagueDef } from '../leagues/leagues';
+import { scheduleEurope } from '../europe/europe';
 import { generateWorld } from '../generator/world';
+import { emptyIntl, scheduleIntl } from '../intl/intl';
 import { Rng } from '../rng';
 import type { GameState, Player, Team } from '../types';
 import { teamPlayers } from './roster';
 import { buildFixtures, roundRobin } from './schedule';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 export interface NewGameOptions {
   /** Only these leagues (default: all). Used by tests and quick games. */
@@ -68,6 +70,9 @@ export function scheduleSeason(state: GameState, season: number): void {
       state.fixtures.push(...fixtures);
     }
   }
+  // European competitions (from last season's tables) and national-team qualifiers.
+  scheduleEurope(state, season, nextId);
+  scheduleIntl(state, season);
 }
 
 /** Builds a complete new game. The world depends only on the seed. */
@@ -102,10 +107,13 @@ export function createGame(opts: NewGameOptions): GameState {
     offers: [],
     nextOfferId: 1,
     shortlist: [],
+    europe: [],
+    intl: emptyIntl(),
   };
   // Every team starts with a sensible lineup (CPU teams also pick a formation).
   for (const team of state.teams) {
     team.tactics = autoTactics(squadOf(state, team.id), team.tactics.formation, true);
+    team.familiarity = { [team.tactics.formation]: 100 };
   }
   scheduleSeason(state, world.season);
   // First season: every club already has a sponsor and has sold its season tickets.

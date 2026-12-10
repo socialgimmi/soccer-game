@@ -5,7 +5,9 @@ import {
   ChevronsRight,
   Copy,
   Download,
+  Dumbbell,
   Eye,
+  Globe,
   Gauge,
   Handshake,
   History,
@@ -22,11 +24,13 @@ import {
   ShoppingBag,
   Sprout,
   Sun,
+  Trophy,
   Users,
   X,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { nextRound, seasonFixtures, totalRounds, userCompetition } from '../../engine/league/round';
+import { EURO_BY_ID, isEuroComp, teamEuroComp } from '../../engine/europe/europe';
+import { nextDay, nextRound, nextUserFixture, totalRounds, userCompetition } from '../../engine/league/round';
 import { expiringPlayers } from '../../engine/market/contracts';
 import { userInbox } from '../../engine/market/negotiation';
 import { windowStatus } from '../../engine/market/window';
@@ -60,6 +64,10 @@ export function Layout({ children }: { children: ReactNode }) {
   const team = game.teams[game.meta.userTeamId];
   const round = nextRound(game);
   const rounds = totalRounds(game);
+  const day = nextDay(game);
+  const upcoming = nextUserFixture(game);
+  const euroComp = teamEuroComp(game, team.id);
+  const playLabel = upcoming && isEuroComp(upcoming.competitionId) ? 'Gioca coppa' : 'Gioca giornata';
   const phase = game.meta.phase;
   const window = windowStatus(game);
   const inbox = userInbox(game).length;
@@ -72,6 +80,7 @@ export function Layout({ children }: { children: ReactNode }) {
         { path: '', label: 'Panoramica', icon: <Home size={18} /> },
         { path: 'rosa', label: 'Rosa', icon: <Users size={18} /> },
         { path: 'formazione', label: 'Formazione', icon: <LayoutGrid size={18} /> },
+        { path: 'allenamento', label: 'Allenamento', icon: <Dumbbell size={18} /> },
         { path: 'vivaio', label: 'Vivaio', icon: <Sprout size={18} /> },
       ],
     },
@@ -81,6 +90,8 @@ export function Layout({ children }: { children: ReactNode }) {
         { path: 'classifica', label: 'Classifica', icon: <ListOrdered size={18} /> },
         { path: 'calendario', label: 'Calendario', icon: <CalendarDays size={18} /> },
         { path: 'statistiche', label: 'Statistiche', icon: <BarChart3 size={18} /> },
+        { path: 'europa', label: 'Coppe europee', icon: <Trophy size={18} /> },
+        { path: 'nazionali', label: 'Nazionali', icon: <Globe size={18} /> },
       ],
     },
     {
@@ -102,14 +113,9 @@ export function Layout({ children }: { children: ReactNode }) {
   ];
 
   const watchMatch = async () => {
+    // playNextRound returns the id of the user's match just played.
     const played = await playNextRound();
-    if (played === null) return;
-    // The game may have been reloaded from another tab: read the current one.
-    const g = useGameStore.getState().game!;
-    const f = seasonFixtures(g).find(
-      (x) => x.round === played && (x.homeId === team.id || x.awayId === team.id) && x.competitionId === userCompetition(g),
-    );
-    if (f) navigate(`/partita/${f.id}/live`);
+    if (played !== null) navigate(`/partita/${played}/live`);
   };
   const endSeason = async () => {
     await mutate((g) => finishSeason(g));
@@ -204,6 +210,11 @@ export function Layout({ children }: { children: ReactNode }) {
             <Flag regionId={LEAGUE_BY_ID[team.leagueId]?.country ?? 'it'} size={16} /> {LEAGUE_BY_ID[team.leagueId]?.name}
             {team.group ? ` ${team.group}` : ''} · {phase === 'offseason' ? 'Pausa estiva' : round === null ? 'Campionato concluso' : `Giornata ${round}/${rounds}`}
           </span>
+          {euroComp && phase !== 'offseason' && (
+            <a className="chip" href={href('/europa')} title="Coppa europea della stagione">
+              <Trophy size={14} /> {EURO_BY_ID[euroComp].short}
+            </a>
+          )}
           <span className={`chip ${window.open ? 'green' : 'dim'}`} title={window.info}>
             {window.open ? `Mercato ${window.name === 'estiva' ? 'estivo' : 'invernale'} aperto` : 'Mercato chiuso'}
           </span>
@@ -218,14 +229,14 @@ export function Layout({ children }: { children: ReactNode }) {
           <span className="spacer" />
           {phase === 'regular' && (
             <>
-              <button disabled={!!busy || round === null} onClick={() => void watchMatch()} title="Gioca la giornata e guarda la tua partita">
+              <button disabled={!!busy || upcoming === null} onClick={() => void watchMatch()} title="Gioca fino alla tua prossima partita e guardala">
                 <Eye size={16} /> <span className="play-label">Guarda</span>
               </button>
-              <button disabled={!!busy || round === null} onClick={() => void playToEnd()} title="Simula fino a fine stagione">
+              <button disabled={!!busy || day === null} onClick={() => void playToEnd()} title="Simula fino a fine stagione">
                 <ChevronsRight size={16} /> <span className="play-label">Fine stagione</span>
               </button>
-              <button className="btn-primary" disabled={!!busy || round === null} onClick={() => void playNextRound()}>
-                <Play size={16} /> Gioca giornata
+              <button className="btn-primary" disabled={!!busy || day === null} onClick={() => void playNextRound()} title="Gioca fino alla prossima partita della tua squadra (campionato o coppa)">
+                <Play size={16} /> {playLabel}
               </button>
             </>
           )}

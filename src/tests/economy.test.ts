@@ -35,10 +35,10 @@ describe('club economy', () => {
     const small = serieA[serieA.length - 1];
     expect(projectedRevenue(big)).toBeGreaterThan(projectedRevenue(small) * 2.5);
     for (const t of g.teams) {
-      // Revenue covers the wage bill with a margin, but not too much.
+      // Revenue covers the wage bill with a margin, but not too much (the TV equal share helps small clubs).
       const ratio = projectedRevenue(t) / clubPayroll(g, t.id);
       expect(ratio, t.name).toBeGreaterThan(0.75);
-      expect(ratio, t.name).toBeLessThan(3.1);
+      expect(ratio, t.name).toBeLessThan(3.5);
       expect(t.finances.ticketPrice).toBe(referenceTicketPrice(t.reputation, teamEcon(t)));
       expect(attendance(t)).toBeLessThanOrEqual(t.finances.stadiumCapacity);
     }

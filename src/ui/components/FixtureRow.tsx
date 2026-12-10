@@ -1,3 +1,4 @@
+import { EURO_BY_ID, isEuroComp, STAGE_LABEL } from '../../engine/europe/europe';
 import type { Fixture, GameState } from '../../engine/types';
 import { href } from '../router';
 import { TeamLink } from './Links';
@@ -9,7 +10,17 @@ export function FixtureRow({ game, fixture, showRound }: { game: GameState; fixt
   const r = fixture.result;
   return (
     <tr className={mine ? 'user-row' : undefined}>
-      {showRound && <td className="num muted">G{fixture.round}</td>}
+      {showRound && (
+        <td className="num muted">
+          {isEuroComp(fixture.competitionId) ? (
+            <span className="badge" style={{ background: EURO_BY_ID[fixture.competitionId].color, color: '#fff' }} title={`${EURO_BY_ID[fixture.competitionId].name} · ${STAGE_LABEL[fixture.stage ?? 'lp']}`}>
+              {EURO_BY_ID[fixture.competitionId].short} {fixture.stage === 'lp' ? `G${fixture.round}` : `${STAGE_LABEL[fixture.stage ?? 'lp']}${fixture.leg ? ` ${fixture.leg === 1 ? 'and.' : 'rit.'}` : ''}`}
+            </span>
+          ) : (
+            `G${fixture.round}`
+          )}
+        </td>
+      )}
       <td style={{ textAlign: 'right', width: '44%' }}>
         <span style={{ display: 'inline-flex', flexDirection: 'row-reverse' }}>
           <TeamLink team={game.teams[fixture.homeId]} />
@@ -22,6 +33,11 @@ export function FixtureRow({ game, fixture, showRound }: { game: GameState; fixt
           </a>
         ) : (
           <span className="muted">vs</span>
+        )}
+        {r && fixture.shootout && (
+          <div className="small muted">
+            rig. {fixture.shootout[0]}-{fixture.shootout[1]}
+          </div>
         )}
       </td>
       <td style={{ width: '44%' }}>

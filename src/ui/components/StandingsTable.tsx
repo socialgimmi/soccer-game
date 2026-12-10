@@ -11,6 +11,9 @@ interface Props {
   compact?: boolean;
   /** Competition, to colour promotion/relegation zones. */
   competitionId?: string;
+  /** Custom zones and labels (European league phase). */
+  zones?: (pos: number, size: number) => Zone;
+  zoneLabels?: Partial<Record<Exclude<Zone, null>, string>>;
 }
 
 const ZONE_LABEL: Record<Exclude<Zone, null>, string> = {
@@ -20,10 +23,10 @@ const ZONE_LABEL: Record<Exclude<Zone, null>, string> = {
   relegation: 'Retrocessione',
 };
 
-export function StandingsTable({ game, table, only, compact, competitionId }: Props) {
+export function StandingsTable({ game, table, only, compact, competitionId, zones, zoneLabels }: Props) {
   const userId = game.meta.userTeamId;
   const n = table.length;
-  const zoneOf = competitionId ? zonesOf(leagueOfCompetition(competitionId)) : null;
+  const zoneOf = zones ?? (competitionId ? zonesOf(leagueOfCompetition(competitionId)) : null);
   const rows = table.map((r, i) => ({ r, pos: i + 1 })).filter((_, i) => !only || only.includes(i));
   return (
     <div className="table-wrap">
@@ -54,7 +57,7 @@ export function StandingsTable({ game, table, only, compact, competitionId }: Pr
                 {(() => {
                   const z = zoneOf?.(pos, n) ?? null;
                   return (
-                    <span className={`pos ${z ? `zone-${z}` : !zoneOf && pos <= 4 ? 'top' : ''}`} title={z ? ZONE_LABEL[z] : undefined}>
+                    <span className={`pos ${z ? `zone-${z}` : !zoneOf && pos <= 4 ? 'top' : ''}`} title={z ? (zoneLabels?.[z] ?? ZONE_LABEL[z]) : undefined}>
                       {pos}
                     </span>
                   );

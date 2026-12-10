@@ -5,13 +5,13 @@
  */
 
 import { autoTactics, repairTactics } from '../ai/lineup';
-import { GENERATION, MARKET, TRANSFERS } from '../config';
+import { GENERATION, MARKET, TRANSFERS, YOUTH } from '../config';
 import { clubPayroll, payTransfer } from '../finance/finance';
 import { playerEcon, teamEcon, wageFactor } from '../leagues/economy';
 import { squadOf } from '../league/game';
 import { invalidateRoster } from '../league/roster';
 import { ageOf, playerOvr, roundMoney, salaryDemand } from '../ratings';
-import type { GameState, Player } from '../types';
+import type { GameState, Player, PlayerMove } from '../types';
 
 export function maxRoster(state: GameState, teamId: number): number {
   return teamId === state.meta.userTeamId ? TRANSFERS.userMaxRoster : GENERATION.maxRoster;
@@ -71,6 +71,13 @@ function newsFor(state: GameState, text: string, teams: number[], p: Player): vo
   }
 }
 
+/** Records a move in the global transfer log and in the player's own history. */
+export function logMove(state: GameState, p: Player, move: PlayerMove): void {
+  state.transfers.push({ ...move, playerId: p.id });
+  (p.moves ??= []).push(move);
+  if (p.moves.length > 40) p.moves = p.moves.slice(-40);
+}
+
 /** Permanent move (with fee and new contract). No checks: callers validate first. */
 export function transferPlayer(state: GameState, p: Player, toTeamId: number | null, fee: number, salary?: number): void {
   invalidateRoster(state);
@@ -90,7 +97,7 @@ export function transferPlayer(state: GameState, p: Player, toTeamId: number | n
   }
   // Bans for accumulated yellows do not follow the player to another club.
   p.yellowAccum = 0;
-  state.transfers.push({ season: state.meta.season, playerId: p.id, fromTeamId: from, toTeamId, fee });
+  logMove(state, p, { season: state.meta.season, fromTeamId: from, toTeamId, fee });
   state.shortlist = state.shortlist.filter((id) => id !== p.id || toTeamId !== state.meta.userTeamId);
   const name = fullName(p);
   const teams = [from, toTeamId].filter((x): x is number => x !== null);
@@ -114,7 +121,7 @@ export function loanPlayer(state: GameState, p: Player, toTeamId: number, fee: n
   p.loan = { fromTeamId: from, untilSeason: state.meta.season };
   dropFromTactics(state, from, p.id);
   p.yellowAccum = 0;
-  state.transfers.push({ season: state.meta.season, playerId: p.id, fromTeamId: from, toTeamId, fee, loan: 'start' });
+  logMove(state, p, { season: state.meta.season, fromTeamId: from, toTeamId, fee, loan: 'start' });
   newsFor(state, `${fullName(p)} va in prestito da ${state.teams[from].name} a ${state.teams[toTeamId].name}`, [from, toTeamId], p);
 }
 
@@ -124,10 +131,12 @@ export function endLoan(state: GameState, p: Player): void {
   invalidateRoster(state);
   const from = p.teamId;
   const back = p.loan.fromTeamId;
+  const youth = p.loan.youth && ageOf(p, state.meta.season) < YOUTH.graduationAge;
   p.loan = null;
   p.teamId = back;
+  if (youth) p.squad = 'youth';
   if (from !== null) dropFromTactics(state, from, p.id);
-  state.transfers.push({ season: state.meta.season, playerId: p.id, fromTeamId: from, toTeamId: back, fee: 0, loan: 'end' });
+  logMove(state, p, { season: state.meta.season, fromTeamId: from, toTeamId: back, fee: 0, loan: 'end' });
 }
 
 export type Check = { ok: true } | { ok: false; reason: string };

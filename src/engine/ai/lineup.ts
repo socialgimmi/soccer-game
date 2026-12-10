@@ -4,7 +4,7 @@ import { computeOvr } from '../ratings';
 import type { FormationId, Player, Role, Tactics } from '../types';
 
 export function isAvailable(p: Player): boolean {
-  return !p.retired && p.injury === null && p.suspension === 0;
+  return !p.retired && p.injury === null && p.suspension === 0 && !p.intlAway;
 }
 
 /** Rating multiplier from physical condition (1 at full fitness). */

@@ -1,7 +1,8 @@
 import type { GameState } from '../../engine/types';
-import { Building2, Dumbbell, GraduationCap, Handshake, Landmark, ShoppingBag, Ticket } from 'lucide-react';
+import { Banknote, Building2, Dumbbell, GraduationCap, Handshake, Landmark, ShoppingBag, Ticket } from 'lucide-react';
 import { useState } from 'react';
-import { FINANCE } from '../../engine/config';
+import { FINANCE, REVENUE } from '../../engine/config';
+import { EURO_BY_ID, STAGE_LABEL, teamEuroComp } from '../../engine/europe/europe';
 import {
   attendance,
   chooseSponsor,
@@ -27,7 +28,11 @@ import {
   takeLoan,
   ticketDemand,
   trainingUpgradeCost,
-  tvIncome,
+  operatingIncome,
+  setWageShare,
+  transferBudget,
+  tvBreakdown,
+  tvMoney,
   upgradeMerch,
   upgradeTraining,
   upgradeYouth,
@@ -50,7 +55,8 @@ function LedgerView({ ledger }: { ledger: Ledger }) {
     { label: 'TV', value: ledger.tv },
     { label: 'Sponsor', value: ledger.sponsor },
     { label: 'Merchandising', value: ledger.merch },
-    { label: 'Premi', value: ledger.prizes },
+    { label: 'Premi campionato', value: ledger.prizes },
+    { label: 'Premi UEFA', value: ledger.uefa ?? 0 },
     { label: 'Cessioni', value: ledger.transfersIn },
   ];
   const expenses = [
@@ -61,7 +67,8 @@ function LedgerView({ ledger }: { ledger: Ledger }) {
     { label: 'Vivaio', value: ledger.youth },
     { label: 'Centro sportivo', value: ledger.training },
     { label: 'Interessi', value: ledger.interest },
-  ];
+    { label: 'Multe fair play', value: ledger.fines ?? 0 },
+  ].filter((r) => r.value > 0 || r.label !== 'Multe fair play');
   const max = Math.max(1, ...income.map((r) => r.value), ...expenses.map((r) => r.value));
   const net = ledgerIncome(ledger) - ledgerExpenses(ledger);
   return (
@@ -109,6 +116,12 @@ export function FinancesPage() {
   const demand = Math.round(ticketDemand(team));
   const games = homeGamesPerSeason(team);
   const balance = projectedRevenue(team) - payroll - projectedCosts(team) - loanInstalment(team);
+  const tv = tvBreakdown(game, team);
+  const euroComp = teamEuroComp(game, userId);
+  const lastRec = team.record?.at(-1);
+  const [share, setShare] = useState(f.wageShare ?? FINANCE.wageBudgetShare);
+  const wageRatio = payroll / Math.max(1, projectedRevenue(team));
+  const years = [...(f.years ?? [])].reverse();
 
   const run = async (fn: (g: GameState) => InvestResult, what: string) => {
     const r = await mutate((g) => fn(g));
@@ -225,7 +238,7 @@ export function FinancesPage() {
           ) : (
             <p className="muted small">Nessuno sponsor: le offerte arrivano durante la pausa estiva.</p>
           )}
-          <p className="muted small">TV e diritti: {money(tvIncome(team))} / anno · il valore dipende da reputazione e campionato.</p>
+          <p className="muted small">Gli sponsor pagano di più ai club impegnati nelle coppe europee.</p>
         </Card>
 
         <Card title={<span className="row"><Landmark size={18} /> Prestiti bancari</span>}>
@@ -309,6 +322,63 @@ export function FinancesPage() {
           </div>
         </Card>
 
+        <Card title={<span className="row"><Landmark size={18} /> Diritti TV e premi</span>}>
+          <dl className="kv">
+            <dt>Diritti TV della stagione</dt>
+            <dd>{money(tvMoney(team))}</dd>
+            <dt>Quota uguale per tutti</dt>
+            <dd>{money(tv.equal)}</dd>
+            <dt>Merito ({tv.meritPosition}° posto la scorsa stagione)</dt>
+            <dd>{money(tv.merit)}</dd>
+            <dt>Bacino d'utenza e storia</dt>
+            <dd>{money(tv.audience)}</dd>
+            <dt>Coppa europea</dt>
+            <dd>{euroComp ? `${EURO_BY_ID[euroComp].name} (attesi ${money(f.euroExpected ?? 0)})` : 'Non qualificata'}</dd>
+            {lastRec?.euro && (
+              <>
+                <dt>Europa la scorsa stagione</dt>
+                <dd>
+                  {EURO_BY_ID[lastRec.euro.compId]?.short}: {STAGE_LABEL[lastRec.euro.stage]}
+                </dd>
+              </>
+            )}
+          </dl>
+          <span className="muted small">
+            Il campionato divide i diritti TV: {Math.round(REVENUE.tvEqual * 100)}% in parti uguali, {Math.round(REVENUE.tvMerit * 100)}% per i risultati della stagione precedente, il resto per bacino e storia. I premi UEFA arrivano partita per partita e turno per turno.
+          </span>
+        </Card>
+
+        <Card title={<span className="row"><Banknote size={18} /> Budget e fair play finanziario</span>}>
+          <div className="stack" style={{ gap: 10 }}>
+            <label className="field">
+              Quota dei ricavi per gli stipendi: {Math.round(share * 100)}%
+              <input
+                type="range"
+                min={REVENUE.wageShareMin * 100}
+                max={REVENUE.wageShareMax * 100}
+                value={Math.round(share * 100)}
+                onChange={(e) => setShare(Number(e.target.value) / 100)}
+                onMouseUp={() => void mutate((g) => setWageShare(g, userId, share))}
+                onTouchEnd={() => void mutate((g) => setWageShare(g, userId, share))}
+                onKeyUp={() => void mutate((g) => setWageShare(g, userId, share))}
+                aria-label="Quota dei ricavi destinata agli stipendi"
+                data-testid="wage-share"
+              />
+            </label>
+            <dl className="kv">
+              <dt>Tetto ingaggi</dt>
+              <dd>{money(f.wageBudget)}</dd>
+              <dt>Budget trasferimenti</dt>
+              <dd>{money(transferBudget(team))}</dd>
+              <dt>Stipendi / ricavi previsti</dt>
+              <dd className={wageRatio > REVENUE.ffpFineRatio ? 't-bad' : wageRatio > REVENUE.ffpWarnRatio ? 't-low' : 't-top'}>{Math.round(wageRatio * 100)}%</dd>
+            </dl>
+            <span className="muted small">
+              Più quota agli stipendi significa una rosa più forte ma meno margine. Fair play finanziario: i club che giocano in Europa con stipendi oltre il {Math.round(REVENUE.ffpFineRatio * 100)}% dei ricavi pagano una multa a fine stagione (avviso oltre il {Math.round(REVENUE.ffpWarnRatio * 100)}%).
+            </span>
+          </div>
+        </Card>
+
         <Card title="Costi fissi" className="span-2">
           <dl className="kv">
             <dt>Stipendi</dt>
@@ -339,7 +409,47 @@ export function FinancesPage() {
         }
       >
         <LedgerView ledger={view === 'last' && f.lastLedger ? f.lastLedger : f.ledger} />
+        <p className="muted small" style={{ marginTop: 8 }}>
+          Ricavi operativi della stagione (senza cessioni): {money(operatingIncome(view === 'last' && f.lastLedger ? f.lastLedger : f.ledger))}
+        </p>
       </Card>
+
+      {years.length > 0 && (
+        <Card title="Storico dei bilanci" flush>
+          <div className="table-wrap">
+            <table data-testid="finance-history">
+              <thead>
+                <tr>
+                  <th>Stagione</th>
+                  <th className="num">Ricavi</th>
+                  <th className="num">Costi</th>
+                  <th className="num">Risultato</th>
+                  <th className="num">Stipendi</th>
+                  <th className="num">Stip./ricavi</th>
+                  <th className="num">Mercato (saldo)</th>
+                  <th className="num">Cassa finale</th>
+                  <th>Fair play</th>
+                </tr>
+              </thead>
+              <tbody>
+                {years.map((y) => (
+                  <tr key={y.season}>
+                    <td>{seasonLabel(y.season)}</td>
+                    <td className="num">{money(y.revenue)}</td>
+                    <td className="num">{money(y.expenses)}</td>
+                    <td className={`num ${y.revenue - y.expenses >= 0 ? 't-top' : 't-bad'}`}>{signedMoney(y.revenue - y.expenses)}</td>
+                    <td className="num">{money(y.wages)}</td>
+                    <td className="num">{Math.round(y.wageRatio * 100)}%</td>
+                    <td className="num">{signedMoney(y.transfersIn - y.transfersOut)}</td>
+                    <td className="num">{money(y.cashEnd)}</td>
+                    <td>{y.fine > 0 ? <span className="badge injury">Multa {money(y.fine)}</span> : <span className="badge green">OK</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
     </>
   );
 }

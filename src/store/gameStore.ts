@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createGame } from '../engine/league/game';
-import { nextRound, playRound } from '../engine/league/round';
+import { SEASON_DAYS } from '../engine/leagues/leagues';
+import { nextDay, nextRound, playDay, playRound } from '../engine/league/round';
 import { randomSeed } from '../engine/rng';
 import { migrate, parseSave, serializeSave } from '../engine/save';
 import type { GameState, Tactics } from '../engine/types';
@@ -191,7 +192,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   async playNextRound() {
     const { game, busy } = get();
     if (!game || busy) return null;
-    set({ busy: { label: 'Simulazione giornata…' } });
+    set({ busy: { label: 'Simulazione fino alla prossima partita…' } });
     try {
       // Let the browser paint the busy indicator before the synchronous work.
       await new Promise((r) => setTimeout(r, 0));
@@ -204,17 +205,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
   async playToEnd() {
     const { game, busy } = get();
     if (!game || busy) return;
-    const first = nextRound(game);
+    const first = nextDay(game);
     if (first === null) return;
-    const last = game.fixtures.reduce((m, f) => (f.season === game.meta.season ? Math.max(m, f.round) : m), 0);
     try {
       for (;;) {
-        const r = nextRound(get().game!);
-        if (r === null) break;
-        set({ busy: { label: `Simulazione giornata ${r} di ${last}…`, progress: (r - first) / (last - first + 1) } });
+        const d = nextDay(get().game!);
+        if (d === null) break;
+        set({ busy: { label: `Simulazione giornata ${Math.floor(d)} di ${SEASON_DAYS}…`, progress: (d - first) / (SEASON_DAYS - first + 1) } });
         await new Promise((res) => setTimeout(res, 0));
-        // One transaction per round: actions from other tabs fit in between.
-        const played = await transact((g) => (nextRound(g) === null ? null : playRound(g)));
+        // One transaction per matchday: actions from other tabs fit in between.
+        const played = await transact((g) => (nextDay(g) === null ? null : playDay(g)));
         if (played === null) break;
       }
     } finally {

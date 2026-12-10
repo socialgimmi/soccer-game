@@ -4,6 +4,7 @@ import { autoTactics, isAvailable, roleRating, slotRating } from '../../engine/a
 import { LINEUP, ROLE_FIT } from '../../engine/config';
 import { FORMATIONS, formationGroups } from '../../engine/formations';
 import { squadOf } from '../../engine/league/game';
+import { familiarity } from '../../engine/training/training';
 import { playerOvr } from '../../engine/ratings';
 import type { FormationId, Player, Tactics } from '../../engine/types';
 import { useGame, useGameStore } from '../../store/gameStore';
@@ -128,7 +129,7 @@ export function TacticsPage() {
               <optgroup key={g.label} label={g.label}>
                 {g.ids.map((f) => (
                   <option key={f} value={f}>
-                    Modulo {f}
+                    Modulo {f} · affiatamento {Math.round(familiarity(team, f))}%
                   </option>
                 ))}
               </optgroup>

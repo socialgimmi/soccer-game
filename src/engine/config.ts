@@ -438,6 +438,17 @@ export const YOUTH = {
   levelPotentialBonus: 1,
   /** Free agents kept available on the market after each off-season, per league. */
   freeAgentPoolPerLeague: 8,
+  /** Scouting: chance that a new academy player comes from the scouted country / plays the scouted role. */
+  scoutRegionChance: 0.7,
+  scoutRoleChance: 0.75,
+  /** A network abroad finds slightly better prospects, at a yearly cost (home focus is cheaper). */
+  scoutAbroadPotential: 2,
+  scoutAbroadCost: 900_000,
+  scoutHomeCost: 250_000,
+  /** Development loans: minimum age, target club level (player OVR + gap), appearances for the full bonus. */
+  loanMinAge: 17,
+  loanLevelGap: 4,
+  loanRegularApps: 15,
 };
 
 /** In-season training of academy players. */
@@ -677,5 +688,150 @@ export const FINANCE = {
   // --- CPU management ---------------------------------------------------------
   /** CPU clubs invest when their cash exceeds this many times the investment cost. */
   cpuInvestCashMultiple: 3,
+  /** CPU clubs with more cash than this many seasons of revenue spend this share of the excess each summer. */
+  cpuCashCap: 2,
+  cpuCashSink: 0.35,
 };
 
+
+// ---------------------------------------------------------------------------
+// European competitions
+// ---------------------------------------------------------------------------
+
+/**
+ * Three continental club competitions on the real model (since 2024/25):
+ * a 36-team league phase (8 matches against different opponents), places
+ * 1-8 straight to the round of 16, 9-24 to a two-legged play-off, then
+ * two-legged rounds up to a one-off final at a neutral venue.
+ * Money is on the real UEFA scale divided by 5, like the rest of the game.
+ */
+export const EUROPE = {
+  teams: 36,
+  leaguePhaseMatches: 8,
+  /** Global matchdays (x.5 = midweek) of each phase; knockouts list leg 1 and leg 2. */
+  days: {
+    lp: [3.5, 6.5, 9.5, 12.5, 16.5, 19.5, 22.5, 27.5],
+    po: [29.5, 31.5],
+    r16: [33.5, 35.5],
+    qf: [37.5, 39.5],
+    sf: [41.5, 43.5],
+    f: [45.5],
+  } as Record<string, number[]>,
+  /** Places of each country's top flight, by competition (in table order: first places to the top competition). */
+  allocation: {
+    ucl: { en: 5, es: 5, it: 5, de: 5, fr: 4, pt: 3, nl: 3, tr: 2, gr: 2, hr: 2 },
+    uel: { en: 4, es: 4, it: 4, de: 4, fr: 4, pt: 4, nl: 4, tr: 4, gr: 3, hr: 1 },
+    uecl: { en: 3, es: 3, it: 3, de: 3, fr: 3, pt: 4, nl: 4, tr: 5, gr: 5, hr: 3 },
+  } as Record<string, Record<string, number>>,
+  /** Prize money per competition. */
+  prizes: {
+    ucl: { start: 3_700_000, win: 420_000, draw: 140_000, po: 200_000, r16: 2_200_000, qf: 2_500_000, sf: 3_000_000, f: 3_700_000, champion: 1_300_000, rankPool: 5_500_000 },
+    uel: { start: 860_000, win: 90_000, draw: 30_000, po: 60_000, r16: 350_000, qf: 500_000, sf: 560_000, f: 920_000, champion: 800_000, rankPool: 1_300_000 },
+    uecl: { start: 630_000, win: 80_000, draw: 27_000, po: 40_000, r16: 200_000, qf: 400_000, sf: 500_000, f: 600_000, champion: 400_000, rankPool: 700_000 },
+  } as Record<string, Record<string, number>>,
+  /** European nights: ticket price multiplier and extra demand. */
+  ticketPriceFactor: 1.4,
+  demandFactor: 1.25,
+  /** Coefficient points (per season) for seeding: win, draw and stage bonuses. */
+  coeffWin: 2,
+  coeffDraw: 1,
+  coeffStage: { lp: 0, po: 0, r16: 2, qf: 3, sf: 4, f: 5, w: 6 } as Record<string, number>,
+  /** Penalty shoot-out: chance per kick. */
+  penaltyScore: 0.76,
+};
+
+// ---------------------------------------------------------------------------
+// Revenues (real model) and financial fair play
+// ---------------------------------------------------------------------------
+
+export const REVENUE = {
+  /**
+   * League TV pool split (Serie A model): equal share, merit (last season's
+   * position, 5-season trend) and "history and audience" (supporters).
+   */
+  tvEqual: 0.35,
+  tvMerit: 0.25,
+  tvAudience: 0.4,
+  /** Merit weights decrease linearly from the first to the last place; promoted clubs count as last. Audience = each club's own TV appeal (supporters, history). */
+  /** Sponsors and merchandising grow with European exposure. */
+  euroSponsorBonus: { ucl: 0.2, uel: 0.08, uecl: 0.04 } as Record<string, number>,
+  /** Expected European income used by the board: share of the participation fee plus last season's European money. */
+  euroBudgetShare: 0.8,
+  /** Financial fair play: squad cost (wages) over operating revenue above this triggers a warning, a fine above `ffpFineRatio`. */
+  ffpWarnRatio: 0.8,
+  ffpFineRatio: 0.9,
+  /** Fine = this share of the excess wages. */
+  ffpFineShare: 0.25,
+  /** Seasons of accounts kept. */
+  historySeasons: 10,
+  /** User wage share (of expected revenue) the board accepts. */
+  wageShareMin: 0.6,
+  wageShareMax: 1.1,
+};
+
+// ---------------------------------------------------------------------------
+// First-team training
+// ---------------------------------------------------------------------------
+
+export const TEAM_TRAINING = {
+  /** Fitness recovery per matchday and injury risk by intensity. */
+  recovery: { bassa: 3, normale: 0, alta: -3 } as Record<string, number>,
+  injury: { bassa: 0.85, normale: 1, alta: 1.2 } as Record<string, number>,
+  /** In-season growth of first-team players (≤ maxAge) by intensity, as a share of their yearly expected growth. */
+  growth: { bassa: -0.1, normale: 0, alta: 0.15 } as Record<string, number>,
+  growthMaxAge: 24,
+  /** Match effect of the focus on the team units. */
+  focus: {
+    bilanciato: { attack: 1, midfield: 1, defense: 1 },
+    attacco: { attack: 1.03, midfield: 1, defense: 0.985 },
+    difesa: { attack: 0.985, midfield: 1, defense: 1.03 },
+    possesso: { attack: 0.995, midfield: 1.03, defense: 0.995 },
+    fisico: { attack: 1, midfield: 1, defense: 1 },
+    tattica: { attack: 1, midfield: 1, defense: 1 },
+  } as Record<string, { attack: number; midfield: number; defense: number }>,
+  /** Physical focus: less fatigue in matches. */
+  physicalFatigue: 0.9,
+  /** Attributes emphasised by each focus in in-season development. */
+  attrs: {
+    bilanciato: [],
+    attacco: ['finishing', 'longShots', 'dribbling', 'composure'],
+    difesa: ['tackling', 'marking', 'positioning', 'heading'],
+    possesso: ['passing', 'vision', 'ballControl'],
+    fisico: ['pace', 'stamina', 'strength'],
+    tattica: ['positioning', 'vision', 'composure'],
+  } as Record<string, AttributeKey[]>,
+  /** Formation familiarity: gain per matchday for the formation in use (×2 with the tactical focus), decay of the others, floor. */
+  familiarityGain: 6,
+  familiarityDecay: 1,
+  familiarityFloor: 50,
+  /** Default familiarity of a formation never used. */
+  familiarityDefault: 55,
+  /** Unit multiplier = 1 - familiarityPenalty × (100 - familiarity) / 100. */
+  familiarityPenalty: 0.07,
+};
+
+// ---------------------------------------------------------------------------
+// National teams
+// ---------------------------------------------------------------------------
+
+export const INTL = {
+  /** Players per call-up. */
+  squadSize: 23,
+  /** International breaks: after these global matchdays (two matches each). */
+  breaks: [6, 13, 30, 38],
+  /** Strength when a nation has fewer players than needed: their places are filled at this OVR. */
+  fillerOvr: 58,
+  /** Fitness lost by called-up players at each break; injury chance per player. */
+  breakFatigue: 8,
+  breakInjury: 0.02,
+  /** Poisson goal model: base goals, strength scale (OVR points), home advantage. */
+  baseGoals: 1.25,
+  strengthScale: 9,
+  homeAdvantage: 0.2,
+  /** Elo K factor (friendlies use half). */
+  eloK: 30,
+  /** Mid-season tournament (Africa Cup): matchdays during which called-up players are away. */
+  winterAway: [23, 26],
+  /** Players who played a summer tournament start the season at this fitness. */
+  tiredFitness: 82,
+};

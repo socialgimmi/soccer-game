@@ -3,7 +3,10 @@ import { lastSaveId, useGameStore } from '../store/gameStore';
 import { Layout } from './components/Layout';
 import { ContractsPage } from './pages/Contracts';
 import { Dashboard } from './pages/Dashboard';
+import { EuropePage } from './pages/Europe';
 import { FinancesPage } from './pages/Finances';
+import { NationsPage } from './pages/Nations';
+import { TrainingPage } from './pages/Training';
 import { HistoryPage } from './pages/History';
 import { Home } from './pages/Home';
 import { MarketPage } from './pages/Market';
@@ -70,6 +73,12 @@ function Routes() {
       return <YouthPage />;
     case 'finanze':
       return <FinancesPage />;
+    case 'europa':
+      return <EuropePage />;
+    case 'nazionali':
+      return <NationsPage />;
+    case 'allenamento':
+      return <TrainingPage />;
     case 'notizie':
       return <NewsPage />;
     case 'storico':

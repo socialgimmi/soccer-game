@@ -21,3 +21,6 @@ export * from './leagues/economy';
 export { quickSimulateMatch } from './match/quick';
 export { resolveMovements, applyMovements, regroup, knockout } from './season/promotion';
 export { teamPlayers, invalidateRoster } from './league/roster';
+export * from './europe/europe';
+export * from './intl/intl';
+export * from './training/training';

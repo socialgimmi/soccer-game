@@ -13,7 +13,9 @@
  */
 
 import { autoTactics, repairTactics } from '../ai/lineup';
-import { CONTRACTS, FINANCE, GENERATION, MARKET, RETIREMENT, TRANSFERS, YOUTH } from '../config';
+import { CONTRACTS, FINANCE, GENERATION, INTL, MARKET, RETIREMENT, REVENUE, TRANSFERS, YOUTH } from '../config';
+import { closeEurope, EURO_BY_ID, euroPoints, qualifyEurope, stageReached, STAGE_LABEL } from '../europe/europe';
+import { pruneIntl, summerTournaments } from '../intl/intl';
 import { closeLeagueFinances, clubPayroll, cpuInvest, openSeasonFinances, rollLedgers, startSeasonFinances } from '../finance/finance';
 import { generatePlayer, randomAge } from '../generator/player';
 import { leagueContext } from '../generator/world';
@@ -29,11 +31,32 @@ import { dropFromTactics, endLoan, transferPlayer } from '../market/transfers';
 import { developPlayer, retirementChance } from '../progression/develop';
 import { ageOf, playerOvr, salaryDemand, updateValue } from '../ratings';
 import { Rng } from '../rng';
-import { ROLES, type GameState, type Player, type SeasonAwards, type SeasonSummary } from '../types';
-import { academyIntake, extendAcademyContracts, graduateUserAcademy, manageCpuAcademies } from '../youth/academy';
+import { ROLES, type Fixture, type GameState, type Player, type SeasonAwards, type SeasonSummary, type TeamSeasonRecord } from '../types';
+import { academyIntake, developYouthLoans, extendAcademyContracts, graduateUserAcademy, manageCpuAcademies } from '../youth/academy';
 import { applyMovements, resolveMovements, type Tables } from './promotion';
 
-/** Minimum players per role every squad keeps. */
+/**
+ * Each club's season record (league position, European run), kept for five
+ * seasons: TV merit money, budgets and European seeding use it.
+ */
+function recordSeason(state: GameState, tables: Tables, euroClubs: Set<number>): void {
+  const S = state.meta.season;
+  const euroFix = new Map<string, Fixture[]>();
+  for (const c of state.competitions.filter((x) => x.season === S && x.type === 'europe')) {
+    euroFix.set(c.id, state.fixtures.filter((f) => f.season === S && f.competitionId === c.id));
+    for (const id of c.teamIds) euroClubs.add(id);
+  }
+  for (const [compId, table] of tables) {
+    const league = LEAGUE_BY_ID[leagueOfCompetition(compId)];
+    table.forEach((row, i) => {
+      const team = state.teams[row.teamId];
+      const comp = [...euroFix.keys()].find((id) => state.competitions.some((c) => c.id === id && c.season === S && c.teamIds.includes(team.id)));
+      const rec: TeamSeasonRecord = { season: S, leagueId: league?.id ?? compId, level: league?.level ?? 9, position: i + 1, size: table.length };
+      if (comp) rec.euro = { compId: comp, stage: stageReached(euroFix.get(comp)!, team.id), points: euroPoints(euroFix.get(comp)!, team.id) };
+      team.record = [...(team.record ?? []).filter((r) => r.season !== S), rec].slice(-5);
+    });
+  }
+}
 
 const fullName = (p: Player) => `${p.firstName} ${p.lastName}`;
 
@@ -187,7 +210,7 @@ export function finishSeason(state: GameState): SeasonReport {
 
   // 1. Final tables and awards of every competition; playoffs, playouts, promotions.
   const tables: Tables = new Map();
-  for (const c of state.competitions.filter((x) => x.season === S)) tables.set(c.id, computeStandings(state.teams, state.fixtures, c.id, S));
+  for (const c of state.competitions.filter((x) => x.season === S && x.type !== 'europe')) tables.set(c.id, computeStandings(state.teams, state.fixtures, c.id, S));
   const movements = resolveMovements(state, tables, rng);
   let userAwards: SeasonAwards | null = null;
   for (const [compId, table] of tables) {
@@ -232,6 +255,21 @@ export function finishSeason(state: GameState): SeasonReport {
     newsFor(state, 'award', up ? `PROMOZIONE! ${state.teams[userId].name} giocherà in ${LEAGUE_BY_ID[userMove].name}` : `Retrocessione: ${state.teams[userId].name} scende in ${LEAGUE_BY_ID[userMove].name}`, undefined, [userId]);
   }
 
+  // European competitions: archive, champion's bonus, each club's season record.
+  const euroClubs = new Set<number>();
+  for (const e of closeEurope(state, S, (compId) => {
+    const top = topScorers(state, S, compId, 1)[0];
+    return top ? { playerId: top.player.id, teamId: top.teamId, goals: top.totals.goals } : null;
+  })) {
+    const name = EURO_BY_ID[e.compId]?.name ?? e.compId;
+    newsFor(state, 'award', `${state.teams[e.winnerId].name} vince la ${name} ${S}/${String(S + 1).slice(2)} (finale contro ${state.teams[e.runnerUpId].name})`, undefined, [e.winnerId, e.runnerUpId]);
+  }
+  recordSeason(state, tables, euroClubs);
+  const userEuro = state.teams[userId].record?.at(-1)?.euro;
+  if (userEuro) {
+    newsFor(state, 'info', `${EURO_BY_ID[userEuro.compId]?.name ?? userEuro.compId}: la tua squadra arriva a «${STAGE_LABEL[userEuro.stage]}» (${userEuro.points} punti ranking)`, undefined, [userId]);
+  }
+
   // 2. Rating snapshots for the history pages.
   for (const p of activePlayers(state)) p.history.push({ season: S, age: ageOf(p, S), ovr: playerOvr(p), teamId: p.teamId });
 
@@ -242,10 +280,18 @@ export function finishSeason(state: GameState): SeasonReport {
   }
   const userCash = state.teams[userId].finances;
   newsFor(state, 'finance', `Bilancio ${S}/${String(S + 1).slice(2)}: cassa a fine stagione ${Math.round(userCash.cash / 100_000) / 10} mln`, undefined, [userId]);
-  rollLedgers(state);
+  const year = rollLedgers(state, euroClubs);
+  if (year) {
+    if (year.fine > 0) newsFor(state, 'finance', `Fair play finanziario: multa di ${Math.round(year.fine / 100_000) / 10} mln (stipendi al ${Math.round(year.wageRatio * 100)}% dei ricavi)`, undefined, [userId]);
+    else if (year.wageRatio > REVENUE.ffpWarnRatio) newsFor(state, 'finance', `Attenzione: gli stipendi sono al ${Math.round(year.wageRatio * 100)}% dei ricavi. Sopra il ${Math.round(REVENUE.ffpFineRatio * 100)}% le squadre impegnate in Europa vengono multate.`, undefined, [userId]);
+  }
+
+  // Summer tournament of the national teams (World Cup, European Championship, Copa América).
+  summerTournaments(state);
 
   // 4. Promotions and relegations take effect; loans end.
   applyMovements(state, movements);
+  developYouthLoans(state, rng);
   for (const p of activePlayers(state)) if (p.loan && p.loan.untilSeason <= S) endLoan(state, p);
 
   // 5. The new season begins (off-season).
@@ -327,7 +373,11 @@ export function finishSeason(state: GameState): SeasonReport {
   }
 
   // 11. New budgets and sponsor offers, investments, values, transfer lists, first market days.
-  openSeasonFinances(state, rng);
+  const euroNext = qualifyEurope(state, season);
+  const euroOf = (id: number) => [...euroNext.entries()].find(([, ids]) => ids.includes(id))?.[0] ?? null;
+  openSeasonFinances(state, rng, euroOf);
+  const userNext = euroOf(userId);
+  if (userNext) newsFor(state, 'award', `Qualificazione europea: la tua squadra giocherà la ${EURO_BY_ID[userNext].name}`, undefined, [userId]);
   cpuInvest(state);
   refreshValues(state);
   cpuListPlayers(state);
@@ -337,7 +387,10 @@ export function finishSeason(state: GameState): SeasonReport {
 
   // 12. Rest: everyone fit, bans reset, long injuries shortened.
   for (const p of activePlayers(state)) {
-    p.fitness = 100;
+    // Players back from a summer tournament start a little tired.
+    p.fitness = p.intlTired ? INTL.tiredFitness : 100;
+    p.intlTired = false;
+    p.intlAway = false;
     p.suspension = 0;
     p.yellowAccum = 0;
     if (p.injury) {
@@ -346,6 +399,7 @@ export function finishSeason(state: GameState): SeasonReport {
     }
   }
   state.results = {}; // detailed match reports are kept for the current season only
+  pruneIntl(state);
   prune(state);
   refreshTactics(state);
   state.rngState = rng.getState();
@@ -389,9 +443,9 @@ export function startSeason(state: GameState): void {
   }
   fixAllCpuSquads(state, rng);
   refreshValues(state);
+  scheduleSeason(state, season);
   startSeasonFinances(state);
   refreshTactics(state);
-  scheduleSeason(state, season);
   state.meta.phase = 'regular';
   state.meta.marketDay = 0;
   state.rngState = rng.getState();
