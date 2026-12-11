@@ -98,7 +98,8 @@ describe('new game', () => {
     expect(seasonFixtures(g)).toHaveLength(380);
     expect(totalRounds(g)).toBe(38);
     expect(nextRound(g)).toBe(1);
-    expect(g.competitions).toHaveLength(1);
+    // The league and the national cup.
+    expect(g.competitions.map((c) => c.type).sort()).toEqual(['cup', 'league']);
     for (const t of g.teams) expect(t.tactics.lineup.every((id) => id !== null)).toBe(true);
     expect(JSON.parse(JSON.stringify(g))).toEqual(g); // fully serialisable
   });
@@ -173,17 +174,17 @@ describe('full season', () => {
     for (const team of g.teams) {
       const row = computeStandings(g.teams, g.fixtures, COMP, season).find((r) => r.teamId === team.id)!;
       const own = Object.values(g.results).reduce(
-        (s, m) => s + m.events.filter((e) => e.type === 'ownGoal' && e.teamId === team.id).length,
+        (s, m) => s + (m.competitionId === COMP ? m.events.filter((e) => e.type === 'ownGoal' && e.teamId === team.id).length : 0),
         0,
       );
       const playerGoals = Object.values(g.players).reduce(
-        (s, p) => s + p.stats.filter((x) => x.season === season && x.teamId === team.id).reduce((a, x) => a + x.goals, 0),
+        (s, p) => s + p.stats.filter((x) => x.season === season && x.teamId === team.id && x.competitionId === COMP).reduce((a, x) => a + x.goals, 0),
         0,
       );
       expect(playerGoals + own).toBe(row.goalsFor);
       // 11 starters in each of the 38 matches.
       const starts = Object.values(g.players).reduce(
-        (s, p) => s + p.stats.filter((x) => x.season === season && x.teamId === team.id).reduce((a, x) => a + x.starts, 0),
+        (s, p) => s + p.stats.filter((x) => x.season === season && x.teamId === team.id && x.competitionId === COMP).reduce((a, x) => a + x.starts, 0),
         0,
       );
       expect(starts).toBe(38 * 11);
@@ -191,7 +192,7 @@ describe('full season', () => {
   });
 
   it('has a realistic top scorer list', () => {
-    const top = topScorers(g, g.meta.season);
+    const top = topScorers(g, g.meta.season, COMP);
     expect(top[0].totals.goals).toBeGreaterThanOrEqual(14);
     expect(top[0].totals.goals).toBeLessThanOrEqual(40);
     const forwards = top.slice(0, 10).filter((r) => r.player.role === 'ATT').length;
@@ -222,16 +223,20 @@ describe('full season', () => {
     }
     const injuries = Object.values(g.results).reduce((s, m) => s + m.events.filter((e) => e.type === 'injury').length, 0);
     expect(injuries).toBeGreaterThan(40);
-    // A banned or injured player never plays: check round by round.
-    const reds = Object.values(g.results).flatMap((m) =>
-      m.events.filter((e) => e.type === 'red' && !e.secondYellow).map((e) => ({ id: e.playerId, round: m.round })),
+    // A banned player misses his team's next match (in any competition).
+    const dayOf = new Map(g.fixtures.map((f) => [f.id, f.day]));
+    const results = Object.values(g.results);
+    const reds = results.flatMap((m) =>
+      m.events.filter((e) => e.type === 'red' && !e.secondYellow).map((e) => ({ id: e.playerId, teamId: e.teamId, day: dayOf.get(m.fixtureId)! })),
     );
-    for (const { id, round } of reds) {
-      if (round >= 38) continue;
-      const next = Object.values(g.results).find(
-        (m) => m.round === round + 1 && m.players.some((l) => l.teamId === g.players[id].teamId),
-      );
-      expect(next?.players.some((l) => l.playerId === id)).toBe(false);
+    for (const { id, teamId, day } of reds) {
+      // Next match of the team (cup matches of other clubs have no detailed report).
+      const nextFixture = g.fixtures
+        .filter((f) => f.season === season && (f.homeId === teamId || f.awayId === teamId) && f.day > day)
+        .sort((a, b) => a.day - b.day)[0];
+      const next = nextFixture && g.results[nextFixture.id];
+      if (!next || g.players[id].teamId !== teamId) continue;
+      expect(next.players.some((l) => l.playerId === id)).toBe(false);
     }
     const total = all.reduce((s, p) => s + playerSeasonTotals(p, season).yellowCards, 0);
     expect(total / 380).toBeGreaterThan(3);
@@ -246,16 +251,18 @@ describe('full season', () => {
 });
 
 describe('user team', () => {
-  it('uses a manual lineup and repairs it when needed', () => {
+  it('lets the coach pick formation and lineup, also for the user', () => {
     const g = newGame('manuale');
     const team = g.teams[0];
+    const coach = g.coaches[team.coachId!];
+    expect(coach).toBeDefined();
+    expect(coach.teamId).toBe(0);
+    // A lineup forced by hand is replaced by the coach's choice before the match.
     const squad = squadOf(g, 0);
     const gk = squad.find((p) => p.role === 'POR' && !team.tactics.lineup.includes(p.id))!;
-    team.tactics = { ...team.tactics, autoLineup: false, lineup: [gk.id, ...team.tactics.lineup.slice(1)] };
+    team.tactics = { ...team.tactics, lineup: [gk.id, ...team.tactics.lineup.slice(1)] };
     playRound(g);
-    const result = Object.values(g.results).find((m) => m.homeId === 0 || m.awayId === 0)!;
-    expect(result.players.find((l) => l.playerId === gk.id)?.started).toBe(true);
-    // Manual tactics are kept as set by the user.
-    expect(g.teams[0].tactics.lineup[0]).toBe(gk.id);
+    expect(g.teams[0].tactics.lineup[0]).not.toBe(gk.id);
+    expect(g.teams[0].tactics.style).toBeDefined();
   });
 });

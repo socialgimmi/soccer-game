@@ -43,6 +43,7 @@ import { teamEcon } from '../../engine/leagues/economy';
 import type { Ledger } from '../../engine/types';
 import { useGame, useGameStore } from '../../store/gameStore';
 import { LevelDots } from '../components/Badges';
+import { teamCoach } from '../../engine/coach/coach';
 import { BarList } from '../components/Charts';
 import { Card, PageHead, Stat, Tabs } from '../components/Page';
 import { money, seasonLabel, signedMoney } from '../format';
@@ -57,10 +58,13 @@ function LedgerView({ ledger }: { ledger: Ledger }) {
     { label: 'Merchandising', value: ledger.merch },
     { label: 'Premi campionato', value: ledger.prizes },
     { label: 'Premi UEFA', value: ledger.uefa ?? 0 },
+    { label: 'Coppa nazionale', value: ledger.cup ?? 0 },
     { label: 'Cessioni', value: ledger.transfersIn },
-  ];
+    { label: 'Indennizzi allenatori', value: ledger.staffIn ?? 0 },
+  ].filter((r) => r.value > 0 || r.label !== 'Indennizzi allenatori');
   const expenses = [
     { label: 'Stipendi', value: ledger.wages },
+    { label: 'Staff tecnico', value: ledger.staff ?? 0 },
     { label: 'Acquisti', value: ledger.transfersOut },
     { label: 'Investimenti', value: ledger.investments },
     { label: 'Stadio', value: ledger.maintenance },
@@ -383,6 +387,8 @@ export function FinancesPage() {
           <dl className="kv">
             <dt>Stipendi</dt>
             <dd>{money(payroll)} / anno</dd>
+            <dt>Allenatore</dt>
+            <dd>{money(teamCoach(game, team.id)?.contract.salary ?? 0)} / anno</dd>
             <dt>Stadio, vivaio, centro sportivo</dt>
             <dd>{money(projectedCosts(team))} / anno</dd>
             <dt>Rata del prestito</dt>

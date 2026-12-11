@@ -3,10 +3,12 @@ import {
   Banknote,
   CalendarDays,
   ChevronsRight,
+  ClipboardList,
   Copy,
   Download,
   Dumbbell,
   Eye,
+  FastForward,
   Globe,
   Gauge,
   Handshake,
@@ -15,12 +17,14 @@ import {
   LayoutGrid,
   ListOrdered,
   LogOut,
+  Medal,
   Menu,
   Monitor,
   Moon,
   Newspaper,
   Play,
   ScrollText,
+  ShieldCheck,
   ShoppingBag,
   Sprout,
   Sun,
@@ -29,7 +33,9 @@ import {
   X,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { isCupComp } from '../../engine/cup/cup';
 import { EURO_BY_ID, isEuroComp, teamEuroComp } from '../../engine/europe/europe';
+import { CelebrationOverlay } from './Celebration';
 import { nextDay, nextRound, nextUserFixture, totalRounds, userCompetition } from '../../engine/league/round';
 import { expiringPlayers } from '../../engine/market/contracts';
 import { userInbox } from '../../engine/market/negotiation';
@@ -37,7 +43,7 @@ import { windowStatus } from '../../engine/market/window';
 import { advanceMarketDay, finishSeason, startSeason } from '../../engine/season/offseason';
 import { useGame, useGameStore } from '../../store/gameStore';
 import { downloadText, saveFileName } from '../download';
-import { money, seasonLabel } from '../format';
+import { directorLabel, money, seasonLabel } from '../format';
 import { href, navigate, useRoute } from '../router';
 import { useTheme } from '../theme';
 import { Crest } from './Crest';
@@ -57,7 +63,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const busy = useGameStore((s) => s.busy);
   const toast = useGameStore((s) => s.toast);
   const error = useGameStore((s) => s.error);
-  const { playNextRound, playToEnd, closeGame, mutate, saveCopy, exportSave, notify } = useGameStore.getState();
+  const { playNextRound, playToEnd, playToMarket, closeGame, mutate, saveCopy, exportSave, notify } = useGameStore.getState();
   const [theme, setTheme] = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const route = useRoute();
@@ -67,7 +73,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const day = nextDay(game);
   const upcoming = nextUserFixture(game);
   const euroComp = teamEuroComp(game, team.id);
-  const playLabel = upcoming && isEuroComp(upcoming.competitionId) ? 'Gioca coppa' : 'Gioca giornata';
+  const playLabel = upcoming && (isEuroComp(upcoming.competitionId) || isCupComp(upcoming.competitionId)) ? 'Gioca coppa' : 'Gioca giornata';
   const phase = game.meta.phase;
   const window = windowStatus(game);
   const inbox = userInbox(game).length;
@@ -79,6 +85,7 @@ export function Layout({ children }: { children: ReactNode }) {
       items: [
         { path: '', label: 'Panoramica', icon: <Home size={18} /> },
         { path: 'rosa', label: 'Rosa', icon: <Users size={18} /> },
+        { path: 'allenatori', label: 'Allenatore', icon: <ClipboardList size={18} /> },
         { path: 'formazione', label: 'Formazione', icon: <LayoutGrid size={18} /> },
         { path: 'allenamento', label: 'Allenamento', icon: <Dumbbell size={18} /> },
         { path: 'vivaio', label: 'Vivaio', icon: <Sprout size={18} /> },
@@ -90,6 +97,7 @@ export function Layout({ children }: { children: ReactNode }) {
         { path: 'classifica', label: 'Classifica', icon: <ListOrdered size={18} /> },
         { path: 'calendario', label: 'Calendario', icon: <CalendarDays size={18} /> },
         { path: 'statistiche', label: 'Statistiche', icon: <BarChart3 size={18} /> },
+        { path: 'coppe', label: 'Coppe nazionali', icon: <ShieldCheck size={18} /> },
         { path: 'europa', label: 'Coppe europee', icon: <Trophy size={18} /> },
         { path: 'nazionali', label: 'Nazionali', icon: <Globe size={18} /> },
       ],
@@ -107,6 +115,7 @@ export function Layout({ children }: { children: ReactNode }) {
       items: [
         { path: 'finanze', label: 'Finanze e stadio', icon: <Banknote size={18} /> },
         { path: 'notizie', label: 'Notizie', icon: <Newspaper size={18} /> },
+        { path: 'riepilogo', label: 'Riepilogo stagione', icon: <Medal size={18} /> },
         { path: 'storico', label: 'Albo d’oro', icon: <History size={18} /> },
       ],
     },
@@ -119,7 +128,7 @@ export function Layout({ children }: { children: ReactNode }) {
   };
   const endSeason = async () => {
     await mutate((g) => finishSeason(g));
-    navigate('/notizie');
+    navigate('/riepilogo');
   };
   const marketDay = async () => {
     const r = await mutate((g) => advanceMarketDay(g));
@@ -161,7 +170,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <span className="name">{team.name}</span>
             <br />
             <span className="sub">
-              {game.meta.managerName} · {seasonLabel(game.meta.season)}
+              {directorLabel(game.meta.managerName)} · {seasonLabel(game.meta.season)}
             </span>
           </span>
         </a>
@@ -232,6 +241,11 @@ export function Layout({ children }: { children: ReactNode }) {
               <button disabled={!!busy || upcoming === null} onClick={() => void watchMatch()} title="Gioca fino alla tua prossima partita e guardala">
                 <Eye size={16} /> <span className="play-label">Guarda</span>
               </button>
+              {!window.open && (
+                <button disabled={!!busy || day === null} onClick={() => void playToMarket()} title="Simula fino all'apertura della prossima finestra di mercato" data-testid="to-market">
+                  <FastForward size={16} /> <span className="play-label">Fino al mercato</span>
+                </button>
+              )}
               <button disabled={!!busy || day === null} onClick={() => void playToEnd()} title="Simula fino a fine stagione">
                 <ChevronsRight size={16} /> <span className="play-label">Fine stagione</span>
               </button>
@@ -269,6 +283,7 @@ export function Layout({ children }: { children: ReactNode }) {
           )}
         </div>
       )}
+      <CelebrationOverlay />
       {toast && (
         <div className={`toast ${toast.kind === 'err' ? 'err' : ''}`} role="status" data-testid="toast">
           <span style={{ flex: 1 }}>{toast.text}</span>

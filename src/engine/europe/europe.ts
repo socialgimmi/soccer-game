@@ -106,11 +106,23 @@ export function qualifyEurope(state: GameState, season: number): Map<string, num
   for (const league of tops) {
     const order = countryOrder(state, league.id, season);
     let i = 0;
+    const country: Record<string, number[]> = {};
     for (const comp of EURO_COMPS) {
       const n = EUROPE.allocation[comp.id][league.country] ?? 0;
-      lists[comp.id].push(...order.slice(i, i + n));
+      country[comp.id] = order.slice(i, i + n);
       i += n;
     }
+    // The national cup winner plays the second competition (if not already in the top one):
+    // the places below move down one step, the last one is lost.
+    const cupWinner = state.cups?.find((c) => c.season === season - 1 && c.country === league.country)?.winnerId ?? null;
+    if (cupWinner !== null && state.teams[cupWinner]?.leagueId === league.id && !country.ucl.includes(cupWinner) && !country.uel.includes(cupWinner) && country.uel.length > 0) {
+      const rest = [...country.uel, ...country.uecl].filter((x) => x !== cupWinner);
+      const nUel = country.uel.length;
+      const nUecl = country.uecl.length;
+      country.uel = [cupWinner, ...rest.slice(0, nUel - 1)];
+      country.uecl = rest.slice(nUel - 1, nUel - 1 + nUecl);
+    }
+    for (const comp of EURO_COMPS) lists[comp.id].push(...country[comp.id]);
   }
   // Trophy holders play the top competition: everyone below them moves down one place.
   for (const champ of [holder(state, 'ucl', season), holder(state, 'uel', season)]) {
@@ -282,7 +294,7 @@ export function tieState(fixtures: Fixture[], stage: EuroStage, tie: number): Ti
  * A penalty shoot-out after a level tie (aggregate or one-off final): five
  * kicks each, then sudden death. Goalkeepers and takers are abstracted.
  */
-function shootout(rng: Rng): [number, number] {
+export function shootout(rng: Rng): [number, number] {
   let a = 0;
   let b = 0;
   for (let i = 0; i < 5; i++) {

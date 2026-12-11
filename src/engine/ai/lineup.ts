@@ -131,6 +131,8 @@ export function bestLineup(
   squad: Player[],
   formations: readonly FormationId[] = FORMATION_IDS,
   previous?: ReadonlySet<number>,
+  /** Value of a formation given its lineup score (default: score plus the club's taste). */
+  valueOf?: (formation: FormationId, score: number) => number,
 ): LineupChoice {
   let best: LineupChoice | null = null;
   let bestValue = -Infinity;
@@ -140,7 +142,7 @@ export function bestLineup(
     const choice = pickLineup(f, squad, previous, cache);
     // Each club has a stable taste among formations of (nearly) equal value,
     // e.g. 4-2-3-1 rather than 4-5-1: a small bonus, well below one player's rating.
-    const value = choice.score + LINEUP.formationTaste * clubTaste(teamId, f);
+    const value = valueOf ? valueOf(f, choice.score) : choice.score + LINEUP.formationTaste * clubTaste(teamId, f);
     if (value > bestValue) {
       best = choice;
       bestValue = value;

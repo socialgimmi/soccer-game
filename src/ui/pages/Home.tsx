@@ -180,8 +180,8 @@ export function Home() {
         <Card title="Nuova carriera">
           <div className="form-row" style={{ marginBottom: 14 }}>
             <label className="field">
-              Nome dell'allenatore
-              <input value={manager} onChange={(e) => setManager(e.target.value)} placeholder="Allenatore" maxLength={40} />
+              Nome del direttore sportivo
+              <input value={manager} onChange={(e) => setManager(e.target.value)} placeholder="Direttore sportivo" maxLength={40} />
             </label>
             <label className="field">
               Seed del mondo (facoltativo)

@@ -148,7 +148,7 @@ export function quickSimulateMatch(homeIn: MatchSideInput, awayIn: MatchSideInpu
   for (const side of [home, away]) {
     const pool = side.appeared;
     const booked = new Set<number>();
-    for (let k = rng.poisson(MATCH.yellowsPerTeam); k > 0; k--) {
+    for (let k = rng.poisson(MATCH.yellowsPerTeam * (side.input.cardFactor ?? 1)); k > 0; k--) {
       const a = rng.weighted(pool, (x) => MATCH.cardWeight[x.role] * Math.max(1, x.line.minutes));
       side.stats.yellowCards++;
       a.line.yellow++;
@@ -158,7 +158,7 @@ export function quickSimulateMatch(homeIn: MatchSideInput, awayIn: MatchSideInpu
         events.push({ minute: rng.int(46, 90), type: 'red', teamId: side.input.teamId, playerId: a.p.id, secondYellow: true });
       } else booked.add(a.p.id);
     }
-    if (rng.chance(MATCH.redsPerTeam)) {
+    if (rng.chance(MATCH.redsPerTeam * (side.input.cardFactor ?? 1))) {
       const a = rng.weighted(pool, (x) => MATCH.cardWeight[x.role]);
       if (a.line.red === 0) {
         a.line.red++;

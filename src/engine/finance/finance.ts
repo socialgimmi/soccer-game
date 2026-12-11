@@ -42,15 +42,15 @@ export function emptyLedger(): Ledger {
 
 /** Operating income (loans excluded). */
 export function ledgerIncome(l: Ledger): number {
-  return operatingIncome(l) + l.transfersIn;
+  return operatingIncome(l) + l.transfersIn + (l.staffIn ?? 0);
 }
 /** Income from football operations (no player sales). */
 export function operatingIncome(l: Ledger): number {
-  return l.tickets + l.seasonTickets + l.merch + l.tv + l.sponsor + l.prizes + (l.uefa ?? 0);
+  return l.tickets + l.seasonTickets + l.merch + l.tv + l.sponsor + l.prizes + (l.uefa ?? 0) + (l.cup ?? 0);
 }
 /** Operating expenses (loan principal repayments excluded, interest included). */
 export function ledgerExpenses(l: Ledger): number {
-  return l.wages + l.maintenance + l.youth + l.training + l.interest + l.investments + l.transfersOut + (l.fines ?? 0);
+  return l.wages + (l.staff ?? 0) + l.maintenance + l.youth + l.training + l.interest + l.investments + l.transfersOut + (l.fines ?? 0);
 }
 
 /** (reputation / 100)³, 0-1. */
@@ -267,6 +267,8 @@ export function processDayFinances(state: GameState, homeTeams: Set<number>, for
     const merch = merchIncome(team, form) / days;
     const sponsor = sponsorIncome(team) / days;
     const wages = clubPayroll(state, team.id) / days;
+    const coachId = team.coachId;
+    const staff = (coachId !== undefined && coachId !== null ? (state.coaches?.[coachId]?.contract.salary ?? 0) : 0) / days;
     const maintenance = (f.stadiumCapacity * FINANCE.maintenancePerSeat * econ) / days;
     const youth = (FINANCE.youthCost[f.youthLevel] * econ + scoutingCost(team)) / days;
     const training = (FINANCE.trainingCost[f.trainingLevel] * econ) / days;
@@ -291,12 +293,13 @@ export function processDayFinances(state: GameState, homeTeams: Set<number>, for
     L.sponsor += sponsor;
     L.tickets += tickets;
     L.wages += wages;
+    L.staff = (L.staff ?? 0) + staff;
     L.maintenance += maintenance;
     L.youth += youth;
     L.training += training;
     L.interest += interest;
     L.loanRepaid += repaid;
-    f.cash += tv + merch + sponsor + tickets - wages - maintenance - youth - training - interest - repaid;
+    f.cash += tv + merch + sponsor + tickets - wages - staff - maintenance - youth - training - interest - repaid;
   }
 }
 

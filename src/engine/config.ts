@@ -7,7 +7,7 @@
  * `npm test`: the statistical test checks that results stay realistic.
  */
 
-import type { AttributeKey, Position, Role } from './types';
+import type { AttributeKey, CoachStyle, FormationId, Position, Role } from './types';
 
 // ---------------------------------------------------------------------------
 // League and world generation
@@ -883,4 +883,146 @@ export const INTL = {
   winterAway: [23, 26],
   /** Players who played a summer tournament start the season at this fitness. */
   tiredFitness: 82,
+};
+
+// ---------------------------------------------------------------------------
+// Coaches
+// ---------------------------------------------------------------------------
+
+export const COACH = {
+  /** Overall rating: weights of the attributes. */
+  ovrWeights: { tactics: 0.35, motivation: 0.2, fitness: 0.15, youth: 0.1, discipline: 0.1, adaptability: 0.1 },
+  /** Generation: target overall = base + perRep × club reputation (± noise). */
+  ovrBase: 38,
+  ovrPerRep: 0.47,
+  ovrNoise: 5,
+  attrNoise: 9,
+  ageRange: [36, 66] as [number, number],
+  /** Free coaches kept on the market (share of the number of clubs, minimum). */
+  freePoolShare: 0.3,
+  freePoolMin: 20,
+  /** Match effect: units × (1 + qualityImpact × (quality − 60)), quality = 0.7 tattica + 0.3 motivazione. */
+  qualityImpact: 0.0012,
+  /** Unit multipliers of each style at full suitability (strength = 0.4 + 0.6 × fit). */
+  styles: {
+    equilibrato: { attack: 1, midfield: 1, defense: 1 },
+    offensivo: { attack: 1.04, midfield: 1, defense: 0.965 },
+    difensivo: { attack: 0.965, midfield: 1, defense: 1.04 },
+    possesso: { attack: 0.99, midfield: 1.04, defense: 0.99 },
+    contropiede: { attack: 1.03, midfield: 0.97, defense: 1.015 },
+    pressing: { attack: 1.015, midfield: 1.03, defense: 0.99 },
+  } as Record<CoachStyle, { attack: number; midfield: number; defense: number }>,
+  /** Attributes that make a squad suited to each style. */
+  styleAttrs: {
+    equilibrato: [],
+    offensivo: ['finishing', 'dribbling', 'crossing', 'longShots'],
+    difensivo: ['tackling', 'marking', 'positioning', 'strength'],
+    possesso: ['passing', 'vision', 'ballControl', 'composure'],
+    contropiede: ['pace', 'finishing', 'vision', 'stamina'],
+    pressing: ['stamina', 'pace', 'tackling', 'strength'],
+  } as Record<CoachStyle, AttributeKey[]>,
+  /** Suitability of the balanced style (the others depend on the squad). */
+  balancedFit: 0.55,
+  /**
+   * Fit = 0.5 + (style attributes − all attributes − offset) / spread, clamped
+   * to 0-1. Offsets and spreads are calibrated on generated squads so that an
+   * average squad suits every style about 0.5 (± 0.12).
+   */
+  styleNorm: {
+    equilibrato: { offset: 0, spread: 1 },
+    offensivo: { offset: -2.6, spread: 10.6 },
+    difensivo: { offset: -2.1, spread: 13.8 },
+    possesso: { offset: 2.2, spread: 6.8 },
+    contropiede: { offset: 0.6, spread: 7.5 },
+    pressing: { offset: 1.9, spread: 7 },
+  } as Record<CoachStyle, { offset: number; spread: number }>,
+  /** Bonus of the coach's own style when choosing the style to play (× (1 − adaptability)). */
+  ownStyleBonus: 0.55,
+  /** Extra fatigue of the pressing style. */
+  pressingFatigue: 1.08,
+  /** Bonus (sum of ratings) of the favourite formations, × (1 − adaptability × 0.8). */
+  formationBonus: [36, 26, 18] as number[],
+  /** Preparazione atletica: recovery per day and injury risk. */
+  recoveryPerPoint: 0.05,
+  injuryPerPoint: 0.006,
+  /** Sviluppo giovani: growth multiplier of players up to youthMaxAge. */
+  youthGrowthPerPoint: 0.008,
+  youthMaxAge: 23,
+  /** Disciplina: card multiplier. */
+  cardsPerPoint: 0.008,
+  /** Salary = salaryAt50 × e^(salaryPerRep × (reputation − 50)) × league wage factor. */
+  salaryAt50: 150_000,
+  salaryPerRep: 0.07,
+  minSalary: 40_000,
+  /** Clubs below the coach's reputation must pay more (per point of gap). */
+  prestigeSalaryPerPoint: 0.02,
+  /** A free coach joins clubs down to this many points below his reputation. */
+  freeReputationGap: 22,
+  /** An employed coach leaves only for a club at least this much bigger than his. */
+  poachReputationGap: 5,
+  /** Compensation to his club: share of his remaining contract. */
+  compensationShare: 0.75,
+  /** Severance paid to a sacked coach: share of his remaining contract. */
+  severanceShare: 0.5,
+  /** CPU sackings: from this league day, checked every few days. */
+  sackFromDay: 8,
+  sackEveryDays: 3,
+  /** Sacking when the club is this share of the table below expectations… */
+  sackGap: 0.3,
+  /** …with this chance at each check. */
+  sackChance: 0.25,
+  /** Off-season: chance to sack after a disappointing season (gap ≥ sackGap). */
+  summerSackChance: 0.6,
+  /** Retirement. */
+  retireFromAge: 64,
+  retireChancePerYear: 0.08,
+  /** Caretaker coaches. */
+  interimOvr: 48,
+  interimReputation: 25,
+  /** Reputation change per season: × (expected − actual position) / size, plus trophies. */
+  repPerTableShare: 12,
+  repPerTrophy: 4,
+  /** Common formations and how often coaches prefer them. */
+  formationTaste: [
+    ['4-3-3', 12], ['4-2-3-1', 12], ['3-5-2', 8], ['4-4-2', 9], ['3-4-2-1', 6], ['4-3-1-2', 5], ['3-4-3', 5],
+    ['4-1-4-1', 4], ['5-3-2', 3], ['4-4-1-1', 3], ['3-4-1-2', 3], ['4-2-2-2', 2], ['5-4-1', 2], ['4-3-2-1', 2],
+  ] as [FormationId, number][],
+  styleTaste: { equilibrato: 3, offensivo: 2, difensivo: 2, possesso: 2, contropiede: 2, pressing: 2 } as Record<CoachStyle, number>,
+};
+
+// ---------------------------------------------------------------------------
+// National cups
+// ---------------------------------------------------------------------------
+
+export const CUP = {
+  /** Italian names of each country's cup. */
+  names: {
+    it: 'Coppa Italia',
+    en: 'Coppa d’Inghilterra',
+    fr: 'Coppa di Francia',
+    de: 'Coppa di Germania',
+    es: 'Coppa del Re',
+    pt: 'Coppa di Portogallo',
+    nl: 'Coppa d’Olanda',
+    tr: 'Coppa di Turchia',
+    gr: 'Coppa di Grecia',
+    hr: 'Coppa di Croazia',
+  } as Record<string, string>,
+  /** Maximum number of clubs entering (the best by division and reputation). */
+  maxEntrants: { it: 44, en: 64 } as Record<string, number>,
+  defaultMaxEntrants: 64,
+  /** Countries with two-legged semi-finals. */
+  twoLeggedSemis: ['it', 'es', 'pt', 'gr', 'hr'],
+  /** Countries where the lower-division club hosts single matches (elsewhere the better seed). */
+  lowerHosts: ['en', 'de', 'es', 'fr', 'nl', 'tr'],
+  /** Days of the rounds counted from the final (final, semis, quarters, …): free midweek slots. */
+  days: [[44.5], [40.5], [32.5], [24.5], [17.5], [10.5], [4.5], [1.5]] as number[][],
+  semiTwoLegs: [36.5, 40.5],
+  /** Prize money (× economy of the country's top league) for reaching each round from the end, and for the winner. */
+  prizes: [3_000_000, 1_500_000, 800_000, 400_000, 200_000, 100_000, 60_000, 40_000] as number[],
+  winnerPrize: 5_000_000,
+  /** Gate receipts: share of a league gate. */
+  gateFactor: 0.6,
+  /** Final at a neutral venue: each finalist's share of the gate (× econ). */
+  finalGate: 1_500_000,
 };

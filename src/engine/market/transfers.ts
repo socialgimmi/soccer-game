@@ -4,7 +4,7 @@
  * window.ts.
  */
 
-import { autoTactics, repairTactics } from '../ai/lineup';
+import { coachTactics } from '../coach/coach';
 import { GENERATION, MARKET, TRANSFERS, YOUTH } from '../config';
 import { clubPayroll, payTransfer } from '../finance/finance';
 import { playerEcon, teamEcon, wageFactor } from '../leagues/economy';
@@ -51,11 +51,8 @@ export function dropFromTactics(state: GameState, teamId: number, playerId: numb
   const team = state.teams[teamId];
   const t = team.tactics;
   if (!t.lineup.includes(playerId) && !t.bench.includes(playerId)) return;
-  const squad = squadOf(state, teamId);
-  team.tactics = t.autoLineup
-    ? autoTactics(squad, t.formation, teamId !== state.meta.userTeamId)
-    : repairTactics({ ...t, lineup: t.lineup.map((id) => (id === playerId ? null : id)), bench: t.bench.filter((id) => id !== playerId) }, squad);
-  team.tactics.autoLineup = t.autoLineup;
+  // The coach picks a new lineup without him.
+  team.tactics = coachTactics(state, team, squadOf(state, teamId));
 }
 
 function contractStart(state: GameState): number {

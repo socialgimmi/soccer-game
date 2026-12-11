@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { href } from '../router';
 import { clubPayroll } from '../../engine/finance/finance';
+import { STYLE_LABEL, teamCoach } from '../../engine/coach/coach';
 import { squadOf, youthOf } from '../../engine/league/game';
 import { seasonFixtures } from '../../engine/league/round';
 import { computeStandings } from '../../engine/league/standings';
@@ -26,6 +28,7 @@ export function TeamPage({ teamId }: { teamId: number }) {
   const team = game.teams.find((t) => t.id === teamId);
   if (!team) return <p>Squadra non trovata.</p>;
   const isUser = team.id === game.meta.userTeamId;
+  const coach = teamCoach(game, team.id);
   const comp = teamCompetition(team);
   const table = computeStandings(game.teams, game.fixtures, comp, game.meta.season);
   const pos = table.findIndex((r) => r.teamId === team.id);
@@ -51,7 +54,14 @@ export function TeamPage({ teamId }: { teamId: number }) {
           </div>
           <h1>{team.name}</h1>
           <div className="hero-sub">
-            Modulo {team.tactics.formation} · Stadio da {team.finances.stadiumCapacity.toLocaleString('it-IT')} posti
+            {coach && (
+              <>
+                Allenatore <a href={href(`/allenatore/${coach.id}`)} style={{ color: '#fff', fontWeight: 700 }}>{coach.firstName} {coach.lastName}</a>
+                {coach.interim ? ' (traghettatore)' : ''} ·{' '}
+              </>
+            )}
+            Modulo {team.tactics.formation}
+            {team.tactics.style ? ` · ${STYLE_LABEL[team.tactics.style]}` : ''} · Stadio da {team.finances.stadiumCapacity.toLocaleString('it-IT')} posti
             {row && row.form.length > 0 && <FormChips form={row.form} />}
           </div>
         </div>

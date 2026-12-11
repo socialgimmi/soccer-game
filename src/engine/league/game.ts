@@ -1,5 +1,6 @@
 import { makeSponsorOffers, startSeasonFinances } from '../finance/finance';
-import { autoTactics } from '../ai/lineup';
+import { coachTactics, ensureCoaches } from '../coach/coach';
+import { scheduleCups } from '../cup/cup';
 import { competitionIdOf, dayOfRound, GROUP_LABELS, LEAGUES, type LeagueDef } from '../leagues/leagues';
 import { scheduleEurope } from '../europe/europe';
 import { generateWorld } from '../generator/world';
@@ -9,7 +10,7 @@ import type { GameState, Player, Team } from '../types';
 import { teamPlayers } from './roster';
 import { buildFixtures, roundRobin } from './schedule';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 export interface NewGameOptions {
   /** Only these leagues (default: all). Used by tests and quick games. */
@@ -72,6 +73,8 @@ export function scheduleSeason(state: GameState, season: number): void {
   }
   // European competitions (from last season's tables) and national-team qualifiers.
   scheduleEurope(state, season, nextId);
+  // National cups (after the European draw: they take the next fixture ids).
+  scheduleCups(state, season);
   scheduleIntl(state, season);
 }
 
@@ -109,11 +112,19 @@ export function createGame(opts: NewGameOptions): GameState {
     shortlist: [],
     europe: [],
     intl: emptyIntl(),
+    coaches: {},
+    nextCoachId: 1,
+    cups: [],
+    reviews: [],
+    celebrations: [],
   };
-  // Every team starts with a sensible lineup (CPU teams also pick a formation).
+  // Every club has a coach, who picks formation and lineup; the team knows his favourite formation.
+  ensureCoaches(state, Rng.fromSeed(`${opts.seed}:allenatori`));
   for (const team of state.teams) {
-    team.tactics = autoTactics(squadOf(state, team.id), team.tactics.formation, true);
-    team.familiarity = { [team.tactics.formation]: 100 };
+    const coach = state.coaches[team.coachId!];
+    team.familiarity = { [coach.formations[0]]: 100 };
+    team.tactics = coachTactics(state, team, squadOf(state, team.id));
+    team.familiarity = { ...team.familiarity, [team.tactics.formation]: 100 };
   }
   scheduleSeason(state, world.season);
   // First season: every club already has a sponsor and has sold its season tickets.

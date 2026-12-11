@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createGame } from '../engine/league/game';
 import { SEASON_DAYS } from '../engine/leagues/leagues';
 import { nextDay, nextRound, playDay, playRound } from '../engine/league/round';
+import { windowStatus } from '../engine/market/window';
 import { randomSeed } from '../engine/rng';
 import { migrate, parseSave, serializeSave } from '../engine/save';
 import type { GameState, Tactics } from '../engine/types';
@@ -107,6 +108,8 @@ interface GameStore {
   /** Plays the next round and saves. Returns the round played (null at season end). */
   playNextRound(): Promise<number | null>;
   playToEnd(): Promise<void>;
+  /** Plays matchdays until a transfer window opens (or the season ends). */
+  playToMarket(): Promise<void>;
   setTactics(tactics: Tactics): Promise<void>;
   /** Runs an engine operation on the current game, then saves. */
   mutate<T>(fn: (game: GameState) => T): Promise<T>;
@@ -145,7 +148,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const now = Date.now();
     const game = createGame({
       seed: seed?.trim() || randomSeed(),
-      managerName: managerName.trim() || 'Allenatore',
+      managerName: managerName.trim() || 'Direttore sportivo',
       userTeamId,
       saveId: `save-${now.toString(36)}`,
       now,
@@ -203,23 +206,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   async playToEnd() {
-    const { game, busy } = get();
-    if (!game || busy) return;
-    const first = nextDay(game);
-    if (first === null) return;
-    try {
-      for (;;) {
-        const d = nextDay(get().game!);
-        if (d === null) break;
-        set({ busy: { label: `Simulazione giornata ${Math.floor(d)} di ${SEASON_DAYS}…`, progress: (d - first) / (SEASON_DAYS - first + 1) } });
-        await new Promise((res) => setTimeout(res, 0));
-        // One transaction per matchday: actions from other tabs fit in between.
-        const played = await transact((g) => (nextDay(g) === null ? null : playDay(g)));
-        if (played === null) break;
-      }
-    } finally {
-      set({ busy: null });
-    }
+    await playUntil(() => false);
+  },
+
+  async playToMarket() {
+    await playUntil((g) => windowStatus(g).open);
   },
 
   async mutate(fn) {
@@ -297,6 +288,28 @@ async function reloadIfStale(): Promise<boolean> {
 }
 
 /** Runs `fn` on the latest version of the current game, then saves it. */
+/** Plays matchdays (one transaction each, with a progress bar) until `stop` or the end of the season. */
+async function playUntil(stop: (g: GameState) => boolean): Promise<void> {
+  const { get, set } = storeApi();
+  const { game, busy } = get();
+  if (!game || busy) return;
+  const first = nextDay(game);
+  if (first === null || stop(game)) return;
+  try {
+    for (;;) {
+      const d = nextDay(get().game!);
+      if (d === null) break;
+      set({ busy: { label: `Simulazione giornata ${Math.floor(d)} di ${SEASON_DAYS}…`, progress: (d - first) / (SEASON_DAYS - first + 1) } });
+      await new Promise((res) => setTimeout(res, 0));
+      // One transaction per matchday: actions from other tabs fit in between.
+      const played = await transact((g) => (nextDay(g) === null ? null : playDay(g)));
+      if (played === null || stop(get().game!)) break;
+    }
+  } finally {
+    set({ busy: null });
+  }
+}
+
 async function transact<T>(fn: (game: GameState) => T): Promise<T> {
   const { get } = storeApi();
   const current = get().game;

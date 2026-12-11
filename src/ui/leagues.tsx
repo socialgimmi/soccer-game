@@ -1,3 +1,4 @@
+import { cupName, isCupComp } from '../engine/cup/cup';
 import { EURO_BY_ID, isEuroComp } from '../engine/europe/europe';
 import { activeLeagues, teamCompetition } from '../engine/league/game';
 import { competitionIdOf, GROUP_LABELS, LEAGUE_BY_ID, leagueOfCompetition, type LeagueDef } from '../engine/leagues/leagues';
@@ -23,6 +24,7 @@ export function competitionOptions(game: GameState): CompetitionOption[] {
 
 export function competitionName(compId: string): string {
   if (isEuroComp(compId)) return EURO_BY_ID[compId].name;
+  if (isCupComp(compId)) return cupName(compId.slice(4));
   const l = LEAGUE_BY_ID[leagueOfCompetition(compId)];
   const group = compId.split('-')[1];
   return l ? (group ? `${l.name} · Girone ${group}` : l.name) : compId;

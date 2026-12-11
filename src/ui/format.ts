@@ -102,3 +102,8 @@ export function ratingClass(x: number): string {
   if (x >= 50) return 'r-low';
   return 'r-bad';
 }
+
+/** "Direttore sportivo Rossi", or just the title when no real name was chosen. */
+export function directorLabel(name: string): string {
+  return ['Allenatore', 'Direttore sportivo', ''].includes(name.trim()) ? 'Direttore sportivo' : `Direttore sportivo ${name}`;
+}

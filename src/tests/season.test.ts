@@ -145,7 +145,9 @@ describe('season transitions', () => {
     // One summary per competition (Serie A, B, three Serie C groups) per season.
     expect(g.history).toHaveLength(SEASONS * 5);
     expect(g.fixtures.filter((f) => f.season === g.meta.season && f.competitionId === 'it1')).toHaveLength(380);
-    expect(g.fixtures.filter((f) => f.season === g.meta.season)).toHaveLength(380 * 5);
+    expect(g.fixtures.filter((f) => f.season === g.meta.season && f.competitionId.startsWith('it'))).toHaveLength(380 * 5);
+    // Coppa Italia: 44 clubs, 20 byes, 12 first-round ties.
+    expect(g.fixtures.filter((f) => f.season === g.meta.season && f.competitionId === 'cup-it')).toHaveLength(12);
     expect(Object.keys(g.results)).toHaveLength(0);
     expect(() => finishSeason(g)).toThrow();
     expect(() => startSeason(g)).toThrow();

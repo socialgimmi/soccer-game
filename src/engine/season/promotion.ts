@@ -8,7 +8,7 @@ import { FINANCE } from '../config';
 import { tvIncome } from '../finance/finance';
 import { GROUP_LABELS, LEAGUE_BY_ID, MOVEMENTS, type PlayoffSpec } from '../leagues/leagues';
 import { squadOf } from '../league/game';
-import { matchTactics, sideFromTactics } from '../match/prepare';
+import { matchTactics, sideFromTactics, withCoach } from '../match/prepare';
 import { quickSimulateMatch } from '../match/quick';
 import type { Rng } from '../rng';
 import type { GameState, PlayoffRecord, PlayoffTie, StandingRow } from '../types';
@@ -26,7 +26,10 @@ export interface MovementResult {
 export type Tables = Map<string, StandingRow[]>;
 
 function playMatch(state: GameState, homeId: number, awayId: number, rng: Rng, neutral = false): [number, number] {
-  const side = (id: number) => sideFromTactics(id, matchTactics(state.teams[id], squadOf(state, id), id === state.meta.userTeamId), state.players);
+  const side = (id: number) => {
+    const t = matchTactics(state, state.teams[id], squadOf(state, id));
+    return withCoach(state, sideFromTactics(id, t, state.players), t);
+  };
   const r = quickSimulateMatch(side(homeId), side(awayId), rng, { fixtureId: 0, competitionId: 'playoff', season: state.meta.season, round: 0, neutral });
   return [r.homeGoals, r.awayGoals];
 }

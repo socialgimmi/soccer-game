@@ -1,3 +1,5 @@
+import { ensureCoaches } from './coach/coach';
+import { Rng } from './rng';
 import { SAVE_VERSION } from './league/game';
 import { clampRating, computeOvr } from './ratings';
 import { emptyIntl } from './intl/intl';
@@ -24,6 +26,7 @@ export function migrate(raw: GameState): GameState {
   if (raw.meta.version < 5) for (const p of Object.values(raw.players)) p.attrs = expandAttributes(p.attrs as unknown as OldAttributes, p.id);
   if (raw.meta.version < 6) migrateTo6(raw);
   if (raw.meta.version < 7) migrateTo7(raw);
+  if (raw.meta.version < 8) migrateTo8(raw);
   raw.meta.version = SAVE_VERSION;
   return raw;
 }
@@ -59,6 +62,21 @@ function migrateTo6(raw: GameState): void {
  * attributes rate him best; free agents take their best position. A second
  * position is learned when his attributes rate him almost as well there.
  */
+/**
+ * Version 8: coaches for every club and a market of free coaches, national
+ * cups (from the next season on: the current calendar is kept), season
+ * reviews and trophy celebrations.
+ */
+export function migrateTo8(raw: GameState): void {
+  raw.coaches ??= {};
+  raw.nextCoachId ??= 1;
+  raw.cups ??= [];
+  raw.reviews ??= [];
+  raw.celebrations ??= [];
+  ensureCoaches(raw, Rng.fromSeed(`${raw.meta.seed}:allenatori:${raw.meta.season}`), true);
+  for (const team of raw.teams) team.tactics.autoLineup = true;
+}
+
 export function migrateTo7(raw: GameState): void {
   const groups = new Map<string, Player[]>();
   for (const p of Object.values(raw.players)) {

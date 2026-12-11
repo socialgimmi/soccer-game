@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Banknote, FileSignature, Handshake, Info, Sprout, TrendingUp, Trophy, UserMinus } from 'lucide-react';
+import { ArrowLeftRight, Banknote, ClipboardList, FileSignature, Handshake, Info, Sprout, TrendingUp, Trophy, UserMinus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { NewsKind } from '../../engine/types';
 import { useGame } from '../../store/gameStore';
@@ -18,6 +18,7 @@ const ICON: Record<NewsKind, ReactNode> = {
   info: <Info size={16} />,
   finance: <Banknote size={16} />,
   offer: <Handshake size={16} />,
+  coach: <ClipboardList size={16} />,
 };
 
 export function NewsPage() {

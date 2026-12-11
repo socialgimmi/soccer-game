@@ -3,6 +3,8 @@ import { POSITION_LABEL } from '../../engine/positions';
 import { clubPayroll, projectedRevenue } from '../../engine/finance/finance';
 import { squadOf, youthOf } from '../../engine/league/game';
 import { EURO_BY_ID, isEuroComp, STAGE_LABEL, teamEuroComp } from '../../engine/europe/europe';
+import { teamCoach } from '../../engine/coach/coach';
+import { cupRun, isCupComp, teamCup } from '../../engine/cup/cup';
 import { nextRound, nextUserFixture, seasonFixtures } from '../../engine/league/round';
 import { computeStandings } from '../../engine/league/standings';
 import { seasonLeaders } from '../../engine/league/stats';
@@ -13,11 +15,11 @@ import { playerOvr } from '../../engine/ratings';
 import { useGame } from '../../store/gameStore';
 import { FormChips, Ovr } from '../components/Badges';
 import { Crest } from '../components/Crest';
-import { FixtureRow } from '../components/FixtureRow';
+import { cupLabel, FixtureRow } from '../components/FixtureRow';
 import { PlayerCell, TeamLink } from '../components/Links';
 import { Card, Stat } from '../components/Page';
 import { StandingsTable } from '../components/StandingsTable';
-import { money, seasonLabel } from '../format';
+import { directorLabel, money, seasonLabel } from '../format';
 import { competitionName, userCompetitionId } from '../leagues';
 import { href } from '../router';
 
@@ -47,9 +49,9 @@ export function Dashboard() {
   const best = [...squad].sort((a, b) => playerOvr(b) - playerOvr(a)).slice(0, 11);
   const avgOvr = best.length ? Math.round(best.reduce((s, p) => s + playerOvr(p), 0) / best.length) : 0;
   const academy = youthOf(game, user).sort((a, b) => b.potential - a.potential);
-  const tiredStarters = team.tactics.autoLineup
-    ? []
-    : team.tactics.lineup.map((id) => (id === null ? undefined : game.players[id])).filter((p): p is NonNullable<typeof p> => !!p && !p.injury && p.suspension === 0 && p.fitness < 75);
+  const coach = teamCoach(game, user);
+  const cupRunLabel = cupRun(game, user);
+  const userCup = teamCup(game, user);
 
   return (
     <>
@@ -61,7 +63,12 @@ export function Dashboard() {
           </div>
           <h1>{team.name}</h1>
           <div className="hero-sub">
-            Allenatore {game.meta.managerName}
+            {directorLabel(game.meta.managerName)}
+            {coach && (
+              <>
+                {' '}· Allenatore <a href={href(`/allenatore/${coach.id}`)} style={{ color: '#fff', fontWeight: 700 }}>{coach.firstName} {coach.lastName}</a>
+              </>
+            )}
             {row && row.form.length > 0 && <FormChips form={row.form} />}
           </div>
         </div>
@@ -70,6 +77,7 @@ export function Dashboard() {
           <Stat label="Forza XI" value={avgOvr} />
           <Stat label="Cassa" value={money(team.finances.cash)} />
           {euroComp && <Stat label="Europa" value={<a href={href('/europa')}>{EURO_BY_ID[euroComp].short}</a>} />}
+          {userCup && cupRunLabel && <Stat label={userCup.name} value={<a href={href('/coppe')} style={{ fontSize: 15 }}>{cupRunLabel}</a>} />}
         </div>
       </div>
 
@@ -87,9 +95,14 @@ export function Dashboard() {
           </span>
         </div>
       )}
-      {tiredStarters.length > 0 && (
+      {coach?.interim && (
+        <div className="notice warn" data-testid="interim-notice">
+          <AlertTriangle size={18} /> La squadra è affidata al traghettatore {coach.firstName} {coach.lastName}: <a href={href('/allenatori')}>scegli un nuovo allenatore</a>.
+        </div>
+      )}
+      {coach && !coach.interim && coach.contract.expiresSeason < season && (
         <div className="notice warn">
-          <AlertTriangle size={18} /> Formazione manuale con {tiredStarters.length} titolari stanchi: <a href={href('/formazione')}>falli riposare</a>.
+          <AlertTriangle size={18} /> Il contratto dell’allenatore è scaduto: <a href={href('/allenatori')}>rinnovalo</a> prima dell’inizio della stagione.
         </div>
       )}
 
@@ -100,7 +113,9 @@ export function Dashboard() {
               <span className="muted small">
                 {isEuroComp(next.competitionId)
                   ? `${EURO_BY_ID[next.competitionId].name} · ${next.stage === 'lp' ? `giornata ${next.round}` : STAGE_LABEL[next.stage ?? 'lp']}${next.leg ? (next.leg === 1 ? ' (andata)' : ' (ritorno)') : ''}`
-                  : `Giornata ${next.round}`}{' '}
+                  : isCupComp(next.competitionId)
+                    ? cupLabel(game, next)
+                    : `Giornata ${next.round}`}{' '}
                 · {next.neutral ? 'campo neutro' : next.homeId === user ? 'in casa' : 'in trasferta'}
               </span>
               <div className="row" style={{ justifyContent: 'center', gap: 18 }}>
@@ -117,7 +132,7 @@ export function Dashboard() {
                 </span>
               </div>
               <a href={href('/formazione')} className="small">
-                Prepara la formazione <ArrowRight size={13} style={{ verticalAlign: -2 }} />
+                La formazione dell’allenatore <ArrowRight size={13} style={{ verticalAlign: -2 }} />
               </a>
             </div>
           ) : (

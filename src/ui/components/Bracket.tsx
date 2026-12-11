@@ -13,8 +13,9 @@ export function Bracket({ game, record }: { game: GameState; record: PlayoffReco
           {record.ties
             .filter((t) => t.round === r)
             .map((t, i) => {
-              const homeGoals = t.legs.reduce((s, l) => s + l[0], 0);
-              const awayGoals = t.legs.reduce((s, l) => s + l[1], 0);
+              const played = t.legs.length > 0;
+              const homeGoals = played ? t.legs.reduce((s, l) => s + l[0], 0) : '–';
+              const awayGoals = played ? t.legs.reduce((s, l) => s + l[1], 0) : '–';
               return (
                 <div className="tie" key={i}>
                   <span className={`tie-team ${t.winnerId === t.homeId ? 'win' : ''}`}>

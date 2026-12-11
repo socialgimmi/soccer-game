@@ -49,7 +49,7 @@ describe('club economy', () => {
     const g = newGame('incassi');
     const before = g.teams.map((t) => t.finances.cash);
     playRound(g);
-    const home = new Set(g.fixtures.filter((f) => f.round === 1).map((f) => f.homeId));
+    const home = new Set(g.fixtures.filter((f) => f.round === 1 && !f.competitionId.startsWith('cup-')).map((f) => f.homeId));
     for (const t of g.teams) {
       const L = t.finances.ledger;
       expect(L.homeGames).toBe(home.has(t.id) ? 1 : 0);
@@ -147,7 +147,7 @@ describe('youth academy', () => {
   it('keeps academies alive across seasons', () => {
     const g: GameState = newGame('vivaio-stagioni');
     g.teams[0].tactics.autoLineup = true;
-    const firstIds = new Set(youthOf(g, 5).map((p) => p.id));
+    const firstIds = new Set(Object.keys(g.players).map(Number));
     playToEnd(g);
     finishSeason(g);
     startSeason(g);
@@ -156,7 +156,8 @@ describe('youth academy', () => {
       expect(academy.length).toBeLessThanOrEqual(YOUTH.squadMax);
       expect(academy.every((p) => g.meta.season - p.birthYear < YOUTH.graduationAge)).toBe(true);
     }
-    // New talents arrived, some graduated or were promoted.
-    expect(youthOf(g, 5).some((p) => !firstIds.has(p.id))).toBe(true);
+    // New talents arrived at (nearly) every club; some were promoted at once.
+    const renewed = g.teams.filter((t) => youthOf(g, t.id).some((p) => !firstIds.has(p.id))).length;
+    expect(renewed).toBeGreaterThan(g.teams.length * 0.7);
   }, 30_000);
 });

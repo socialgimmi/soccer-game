@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { lastSaveId, useGameStore } from '../store/gameStore';
 import { Layout } from './components/Layout';
+import { CoachesPage } from './pages/Coaches';
+import { CoachPage } from './pages/CoachPage';
 import { ContractsPage } from './pages/Contracts';
+import { CupsPage } from './pages/Cups';
+import { SeasonReviewPage } from './pages/SeasonReview';
 import { Dashboard } from './pages/Dashboard';
 import { EuropePage } from './pages/Europe';
 import { FinancesPage } from './pages/Finances';
@@ -77,6 +81,14 @@ function Routes() {
       return <EuropePage />;
     case 'nazionali':
       return <NationsPage />;
+    case 'allenatori':
+      return <CoachesPage />;
+    case 'allenatore':
+      return <CoachPage id={Number(a)} />;
+    case 'coppe':
+      return <CupsPage />;
+    case 'riepilogo':
+      return <SeasonReviewPage />;
     case 'allenamento':
       return <TrainingPage />;
     case 'notizie':

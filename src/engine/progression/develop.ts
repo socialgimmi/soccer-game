@@ -23,9 +23,11 @@ export function expectedChange(ovr: number, potential: number, age: number): num
  * Applies one season of development. `age` is the age in the NEW season.
  * Returns the OVR change.
  */
-export function developPlayer(p: Player, age: number, rng: Rng): number {
+export function developPlayer(p: Player, age: number, rng: Rng, growthFactor = 1): number {
   const before = playerOvr(p);
-  const delta = expectedChange(before, p.potential, age) + rng.normal(0, PROGRESSION.noiseSd);
+  const expected = expectedChange(before, p.potential, age);
+  // The coach's work with young players speeds up (or slows down) their growth.
+  const delta = (expected > 0 ? expected * growthFactor : expected) + rng.normal(0, PROGRESSION.noiseSd);
   const declining = !byAge(PROGRESSION.growthShare, age) && delta < 0;
 
   applyChange(p, delta, (k) => (declining ? (PROGRESSION.declineAttributeFactor[k] ?? 1) : 1), rng, PROGRESSION.attributeNoiseSd);

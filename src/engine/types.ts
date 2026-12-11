@@ -227,8 +227,66 @@ export interface Tactics {
   lineup: (number | null)[];
   /** Substitutes, in order of preference. */
   bench: number[];
-  /** If true the AI picks the lineup before each match (always on for CPU teams). */
+  /** If true the AI picks the lineup before each match (always on: the coach picks it). */
   autoLineup: boolean;
+  /** Playing style used by the coach in the last match (his own, adapted to the squad). */
+  style?: CoachStyle;
+}
+
+// ---------------------------------------------------------------------------
+// Coaches
+// ---------------------------------------------------------------------------
+
+/** Playing styles: each one strengthens some team units and suits some player profiles. */
+export type CoachStyle = 'equilibrato' | 'offensivo' | 'difensivo' | 'possesso' | 'contropiede' | 'pressing';
+export const COACH_STYLES: readonly CoachStyle[] = ['equilibrato', 'offensivo', 'difensivo', 'possesso', 'contropiede', 'pressing'];
+
+/**
+ * Coach attributes (1-100): tattica (match effect), motivazione (match
+ * effect), preparazione atletica (recovery, injuries), sviluppo giovani
+ * (growth of young players), disciplina (cards), adattabilità (how much he
+ * adapts formation and style to the squad instead of imposing his own).
+ */
+export type CoachAttributeKey = 'tactics' | 'motivation' | 'fitness' | 'youth' | 'discipline' | 'adaptability';
+export const COACH_ATTRIBUTE_KEYS: readonly CoachAttributeKey[] = ['tactics', 'motivation', 'fitness', 'youth', 'discipline', 'adaptability'];
+
+/** One season (or part of it) of a coach at a club. */
+export interface CoachSpell {
+  season: number;
+  teamId: number;
+  leagueId: string;
+  /** Final league position (unknown for spells cut short). */
+  position?: number;
+  size?: number;
+  /** League matches managed and points won. */
+  played: number;
+  points: number;
+  /** Took over during the season. */
+  midSeason?: boolean;
+  /** Left during the season (sacked or moved). */
+  left?: 'esonerato' | 'dimesso' | 'scadenza';
+}
+
+export interface Coach {
+  id: number;
+  firstName: string;
+  lastName: string;
+  regionId: string;
+  birthYear: number;
+  attrs: Record<CoachAttributeKey, number>;
+  /** 0-100: how wanted he is (clubs, salary demands). */
+  reputation: number;
+  style: CoachStyle;
+  /** Favourite formations (1-3), the first is his preferred one. */
+  formations: FormationId[];
+  /** Club, or null when free. */
+  teamId: number | null;
+  contract: Contract;
+  retired: boolean;
+  /** Caretaker from the youth staff, appointed after a sacking. */
+  interim?: boolean;
+  career: CoachSpell[];
+  trophies: { season: number; name: string; teamId: number }[];
 }
 
 /** Income and expenses of one season, all positive numbers. */
@@ -256,6 +314,12 @@ export interface Ledger {
   homeGames: number;
   /** Total spectators of the home games. */
   attendance: number;
+  /** Coach wages, severance and compensation paid for coaches. */
+  staff?: number;
+  /** Compensation received for coaches who left. */
+  staffIn?: number;
+  /** National cup: gate receipts and prize money. */
+  cup?: number;
 }
 
 export interface TeamFinances {
@@ -366,6 +430,8 @@ export interface Team {
   familiarity?: Partial<Record<FormationId, number>>;
   /** Youth scouting preferences. */
   scouting?: YouthScouting;
+  /** Head coach (every club always has one, possibly a caretaker). */
+  coachId?: number | null;
 }
 
 export type TrainingIntensity = 'bassa' | 'normale' | 'alta';
@@ -411,6 +477,9 @@ export interface Competition {
   type: CompetitionType;
   season: number;
   teamIds: number[];
+  /** National cups: country and first-round bracket (pairs; null = bye). */
+  country?: string;
+  bracket?: (number | null)[];
 }
 
 export interface Fixture {
@@ -434,6 +503,8 @@ export interface Fixture {
   neutral?: boolean;
   /** Penalty shoot-out [home, away] that decided the tie. */
   shootout?: [number, number];
+  /** National cups: round index (0 = first round), counted from the final backwards via cupRoundName. */
+  cupRound?: number;
 }
 
 export type MatchEventType =
@@ -619,7 +690,7 @@ export interface TransferOffer {
 
 export type SeasonPhase = 'regular' | 'seasonOver' | 'offseason';
 
-export type NewsKind = 'award' | 'retirement' | 'transfer' | 'contract' | 'youth' | 'progression' | 'info' | 'finance' | 'offer';
+export type NewsKind = 'award' | 'retirement' | 'transfer' | 'contract' | 'youth' | 'progression' | 'info' | 'finance' | 'offer' | 'coach';
 
 /** A line of the club news feed (end of season summary, market moves...). */
 export interface NewsItem {
@@ -673,6 +744,73 @@ export interface GameState {
   europe: EuroSummary[];
   /** National teams, their matches and tournaments. */
   intl: IntlState;
+  /** Coaches (employed, free and retired). */
+  coaches: Record<number, Coach>;
+  nextCoachId: number;
+  /** Past national cups (most recent last). */
+  cups: CupSummary[];
+  /** End-of-season reviews (most recent last). */
+  reviews: SeasonReview[];
+  /** Trophies won by the user's club waiting to be celebrated in the UI. */
+  celebrations: Celebration[];
+}
+
+/** Final record of one national cup. */
+export interface CupSummary {
+  season: number;
+  compId: string;
+  country: string;
+  name: string;
+  winnerId: number;
+  runnerUpId: number;
+  /** Ties from the first round to the final. */
+  ties: PlayoffTie[];
+  topScorer: { playerId: number; teamId: number; goals: number } | null;
+}
+
+/** A trophy to celebrate (user's club). */
+export interface Celebration {
+  id: number;
+  season: number;
+  kind: 'league' | 'cup' | 'europe';
+  name: string;
+  teamId: number;
+  /** Already shown to the user. */
+  shown?: boolean;
+}
+
+/** End-of-season review: every winner and the user's season. */
+export interface SeasonReview {
+  season: number;
+  leagues: { leagueId: string; competitionId: string; name: string; championId: number; runnerUpId: number | null; topScorer: SeasonAwards['topScorer'] }[];
+  cups: { compId: string; name: string; winnerId: number; runnerUpId: number }[];
+  europe: { compId: string; name: string; winnerId: number; runnerUpId: number }[];
+  intl: { id: string; name: string; winnerId: string; runnerUpId: string }[];
+  user: {
+    teamId: number;
+    competitionId: string;
+    leagueName: string;
+    position: number;
+    size: number;
+    won: number;
+    drawn: number;
+    lost: number;
+    goalsFor: number;
+    goalsAgainst: number;
+    points: number;
+    outcome: string;
+    cup: string | null;
+    europe: string | null;
+    trophies: string[];
+    topScorer: { playerId: number; goals: number } | null;
+    bestPlayer: { playerId: number; rating: number } | null;
+    coachId: number | null;
+    revenue: number;
+    expenses: number;
+    cashEnd: number;
+    arrivals: number;
+    departures: number;
+  };
 }
 
 /** Final record of one European competition. */

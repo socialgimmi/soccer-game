@@ -1,6 +1,7 @@
 import { FastForward, Pause, Play } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { GameState, MatchEvent, MatchResult, PlayerMatchLine } from '../../engine/types';
+import { cupName, isCupComp } from '../../engine/cup/cup';
 import { EURO_BY_ID, isEuroComp } from '../../engine/europe/europe';
 import { useGame } from '../../store/gameStore';
 import { PosBadge, RoleBadge } from '../components/Badges';
@@ -180,7 +181,7 @@ function Replay({ game, result, live }: { game: GameState; result: MatchResult; 
             <span>{away.name}</span>
           </div>
           <div className="sb-clock">
-            {isEuroComp(result.competitionId) ? EURO_BY_ID[result.competitionId].short : `Giornata ${result.round}`} · {clock}
+            {isEuroComp(result.competitionId) ? EURO_BY_ID[result.competitionId].short : isCupComp(result.competitionId) ? cupName(result.competitionId.slice(4)) : `Giornata ${result.round}`} · {clock}
           </div>
         </div>
       </div>

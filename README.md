@@ -52,13 +52,16 @@ src/
     progression/       crescita, declino e ritiri dei giocatori
     finance/           economia del club: biglietti, merchandising, diritti TV, premi UEFA,
                        stipendi, fair play finanziario, storico dei bilanci
+    coach/             allenatori: attributi, stili, scelte tattiche, effetti; mercato allenatori
+    cup/               coppe nazionali: sorteggio, turni, rigori, premi
     europe/            coppe europee: qualificazione, fase campionato, spareggi, eliminazione diretta
     intl/              nazionali: ranking, convocazioni, qualificazioni, Mondiali e tornei continentali
     training/          allenamento della prima squadra: intensità, indirizzo, intesa sui moduli
     youth/             vivaio: nuovi talenti, allenamento, promozioni, stima del potenziale
     market/            finestre, trattative (offerte, controfferte, prestiti), mercato CPU,
                        contratti e spostamenti dei giocatori
-    season/            fine stagione e pausa estiva (premi, ritiri, giorni di mercato, nuova stagione)
+    season/            fine stagione e pausa estiva (premi, ritiri, giorni di mercato, nuova stagione),
+                       riepilogo della stagione e festeggiamenti per i trofei
     save.ts            esportazione/importazione JSON e conversione dei vecchi salvataggi
   store/
     db.ts              IndexedDB (libreria idb): partite e indice dei salvataggi
@@ -70,7 +73,8 @@ src/
     pages/             Home, Panoramica, Rosa, Formazione, Vivaio, Classifica, Calendario,
                        Statistiche, Coppe europee, Nazionali, Allenamento, Cerca giocatori,
                        Trattative, Contratti, Finanze e stadio, Notizie, Albo d'oro, Partita,
-                       Squadra, Giocatore
+                       Squadra, Giocatore, Allenatori, Allenatore, Coppe nazionali,
+                       Riepilogo stagione
   tests/               test Vitest
 ```
 
@@ -78,34 +82,65 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
 
 ## Come si gioca
 
+Sei il **direttore sportivo** del club: gestisci rosa, mercato, contratti, vivaio,
+allenamento, finanze e la scelta dell'allenatore. Modulo, titolari e stile di gioco li
+decide l'allenatore prima di ogni partita.
+
 1. Nella schermata iniziale scegli nome, seed (facoltativo), il campionato e il club.
    Le stelle confrontano la forza su scala assoluta (5 = le big dei campionati maggiori).
-2. **Formazione**: scegli uno dei 26 moduli (difesa a 4: 4-4-2, 4-3-3, 4-2-3-1, 4-1-4-1,
-   4-5-1, 4-3-1-2, 4-3-2-1, 4-4-1-1, 4-2-2-2, 4-1-2-1-2, 4-2-4; difesa a 3: 3-5-2, 3-4-3,
+2. **Allenatore**: ogni club ha un allenatore con sei attributi (tattica, motivazione,
+   preparazione atletica, sviluppo giovani, disciplina, adattabilità), uno stile preferito
+   (equilibrato, offensivo, difensivo, possesso palla, contropiede, pressing alto), da uno
+   a tre moduli preferiti, reputazione, contratto e carriera. Prima di ogni partita sceglie
+   modulo e titolari (preferendo i suoi moduli, ma tenendo conto dell'intesa della squadra)
+   e lo stile: la pagina Formazione mostra quanto la rosa si adatta a ogni stile, e un
+   allenatore adattabile cambia stile se il suo non funziona con i giocatori che ha.
+   Gli effetti: tattica e motivazione alzano il rendimento, la preparazione atletica
+   migliora recupero e infortuni, lo sviluppo giovani la crescita degli under 23, la
+   disciplina riduce i cartellini; il pressing alto stanca di più.
+   **Mercato allenatori** (pagina Allenatore): gli svincolati si ingaggiano in qualsiasi
+   momento; un allenatore sotto contratto accetta solo un club più prestigioso (di molto,
+   a stagione in corso) e va pagato un indennizzo al suo club (75% del contratto residuo).
+   Esonerare costa metà del contratto residuo; fino al nuovo ingaggio la squadra è affidata
+   a un traghettatore. Puoi rinnovare il contratto; se scade, l'allenatore se ne va a inizio
+   stagione. I club CPU esonerano chi va male (anche a metà stagione), si contendono gli
+   allenatori in estate e quelli anziani si ritirano.
+3. **Formazione** (sola lettura): la scelta dell'allenatore tra uno dei 26 moduli
+   (difesa a 4: 4-4-2, 4-3-3, 4-2-3-1, 4-1-4-1, 4-5-1, 4-3-1-2, 4-3-2-1, 4-4-1-1, 4-2-2-2, 4-1-2-1-2, 4-2-4; difesa a 3: 3-5-2, 3-4-3,
    3-4-1-2, 3-4-2-1, 3-1-4-2, 3-2-4-1, 3-3-3-1, 3-3-1-3, 3-2-5, 3-3-4; difesa a 5: 5-3-2,
    5-4-1, 5-2-3, 5-1-3-1, 5-3-1-1). Ogni modulo ha uno stile ricavato dalla sua forma (più
    attaccanti e trequartisti spingono l'attacco ma scoprono la difesa, e viceversa; più
    centrocampisti danno più possesso); nessun modulo è superiore agli altri a parità di
-   rosa. Clicca un ruolo sul campo e poi un giocatore per scambiarli. Il numero sotto il nome
-   è il rendimento in quella posizione (in rosso se fuori ruolo, con accanto la sua
-   posizione naturale); un avviso elenca chi gioca fuori posizione.
-   "Formazione automatica" sceglie i migliori; la casella "Aggiorna automaticamente" lo fa
-   prima di ogni partita (consigliato quando simuli molte giornate: tiene conto della stanchezza).
-3. **Simula prossima giornata**, **Guarda la partita** (simula la giornata e mostra la tua
-   partita minuto per minuto) o **Simula fino a fine stagione**.
+   rosa. Il numero sotto il nome è il rendimento in quella posizione (in rosso se fuori ruolo, con accanto la sua
+   posizione naturale).
+4. **Gioca giornata**, **Guarda** (mostra la tua partita minuto per minuto), **Fino al
+   mercato** (avanza fino all'apertura della successiva finestra di mercato, visibile
+   quando la finestra è chiusa) o **Fine stagione**.
+   **Coppe nazionali**: ogni paese ha la sua coppa (Coppa Italia, Coppa d'Inghilterra,
+   Coppa di Francia, di Germania, Coppa del Re...) a eliminazione diretta in gara secca
+   con rigori, con le big che entrano nei turni successivi, semifinali di andata e
+   ritorno dove previsto (Italia, Spagna, Portogallo, Grecia, Croazia), il campo della
+   squadra di categoria inferiore dove si usa (Inghilterra, Germania, Spagna, Francia,
+   Paesi Bassi, Turchia) e finale in campo neutro. Premi e incassi vanno al bilancio; la
+   vincitrice si qualifica alla Coppa Europa.
+   **Riepilogo stagione**: a fine anno una pagina riassume campioni, seconde e
+   capocannonieri di tutti i campionati, vincitori delle coppe nazionali, europee e dei
+   tornei per nazionali, e la stagione del tuo club (piazzamento, bilancio, coppe,
+   protagonisti, mercato). Ogni trofeo vinto dal tuo club (campionato, coppa nazionale,
+   coppa europea) è festeggiato con un'animazione.
    Ogni giocatore ha 18 attributi in sei gruppi: fisico (velocità, resistenza, forza),
    attacco (finalizzazione, tiro da fuori, colpo di testa), tecnica (passaggio, visione di
    gioco, cross, dribbling, controllo di palla), difesa (contrasto, marcatura, posizione),
    mentalità (freddezza) e portiere (tuffo, presa, riflessi). L'OVR pesa gli attributi in
    base alla posizione (vedi **Posizioni** più sotto); in partita la finalizzazione e la freddezza decidono i tiri e i rigori,
    passaggio, visione e cross gli assist, la resistenza la stanchezza.
-4. **Vivaio**: ogni club ha una Primavera (visibile anche per le altre squadre). I giovani si
+5. **Vivaio**: ogni club ha una Primavera (visibile anche per le altre squadre). I giovani si
    allenano ogni 4 giornate con l'indirizzo che scegli (tecnica, tiro, difesa, fisico,
    portiere): se l'indirizzo combacia con il ruolo l'OVR sale di più. Puoi promuoverli in
    prima squadra o riportare nel vivaio i giocatori sotto i 20 anni. Il livello del centro
    giovanile (potenziabile) migliora crescita, qualità dei nuovi talenti e precisione degli
    osservatori (il potenziale è mostrato come intervallo stimato).
-5. **Finanze e stadio**: biglietti (prezzo regolabile) e **abbonamenti** (prezzo fissato in
+6. **Finanze e stadio**: biglietti (prezzo regolabile) e **abbonamenti** (prezzo fissato in
    estate, incassati a inizio stagione), diritti TV, **sponsor** di maglia da scegliere tra tre
    offerte (fisso più alto, fisso + bonus piazzamento, contratto pluriennale), merchandising;
    uscite per stipendi, stadio, vivaio, **centro sportivo** (recupero più rapido, meno
@@ -114,7 +149,7 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    estinguerlo. Chi retrocede riceve un **paracadute** sui diritti TV. Tutte le cifre
    (ricavi, costi, stipendi, valori di mercato, prezzi) dipendono dall'economia del
    campionato: la Premier vale più della Serie A, la Serie C una frazione.
-6. **Mercato**: finestra estiva (pausa estiva + prime 2 giornate) e invernale (giornate
+7. **Mercato**: finestra estiva (pausa estiva + prime 2 giornate) e invernale (giornate
    a metà stagione); gli svincolati si possono ingaggiare sempre. Puoi comprare da qualsiasi
    campionato (filtro per paese/campionato). Le rose dei club CPU hanno 24-28 giocatori,
    come nella realtà: quando un club cede o presta un giocatore lo sostituisce subito
@@ -129,10 +164,10 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    propongono i loro esuberi e trattano tra loro. Puoi mettere giocatori in lista
    trasferimenti, venderli subito, prestarli o prenderne in prestito, e seguire giocatori
    negli "osservati". Nella pausa estiva **Giorno di mercato** fa avanzare le trattative.
-7. La partita viene salvata in IndexedDB dopo ogni giornata; riaprendo il browser si riparte
+8. La partita viene salvata in IndexedDB dopo ogni giornata; riaprendo il browser si riparte
    dall'ultima partita aperta. "Menu principale" mostra tutti i salvataggi.
 
-8. A fine campionato **Concludi la stagione** assegna i premi (campione, capocannoniere,
+9. A fine campionato **Concludi la stagione** assegna i premi (campione, capocannoniere,
    miglior giocatore per voto medio), gioca **playoff, playout e spareggi** e applica
    **promozioni e retrocessioni** secondo le regole reali di ciascun paese (es. Serie B:
    2 promosse dirette + playoff 3°-8°, playout 16°-17°; Bundesliga: spareggio 16° contro
@@ -141,25 +176,25 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    retrocede. Salva la stagione nell'**Albo d'oro** (per campionato) e apre la pausa
    estiva: i giocatori crescono o calano, i più anziani si ritirano, arrivano i giovani del
    vivaio, le squadre CPU rinnovano, vendono e comprano. Le **Notizie** riassumono tutto.
-9. Nella pausa estiva rinnovi i contratti scaduti (**Contratti**: ogni giocatore tratta
+10. Nella pausa estiva rinnovi i contratti scaduti (**Contratti**: ogni giocatore tratta
    per conto suo, con un minimo nascosto sotto la richiesta; a ogni offerta bassa abbassa
    un po' la richiesta senza mai rivelare il minimo, e il "clima della trattativa" mostra
    quanta pazienza gli resta; dopo troppe offerte basse rompe. Lo stesso vale per gli
    svincolati e per lo stipendio nei trasferimenti) e usi il **Mercato**
    (vedi sopra). Chi non rinnovi lascia la squadra quando premi **Inizia la stagione**.
-10. **Salvataggi**: ogni nuova partita è uno slot; "Salva copia" crea un altro slot dalla
+11. **Salvataggi**: ogni nuova partita è uno slot; "Salva copia" crea un altro slot dalla
    partita corrente; "Esporta" scarica un file JSON, che si reimporta dal menu principale
    (sempre come nuovo slot). I salvataggi della versione 0.3 vengono convertiti ai nuovi
    attributi; quelli della 0.2 e precedenti non sono compatibili con il mondo a 17
    campionati e vengono rifiutati con un messaggio.
-11. **Più schede**: puoi giocare la stessa partita in più schede o finestre (anche aperte
+12. **Più schede**: puoi giocare la stessa partita in più schede o finestre (anche aperte
    con clic destro → nuova scheda). Ogni azione è una transazione: sotto un blocco condiviso
    tra le schede (Web Locks) la scheda ricarica la versione più recente, applica l'azione,
    la salva con un nuovo numero di revisione e avvisa le altre (BroadcastChannel), che si
    aggiornano subito. Nessuna azione viene persa o sovrascritta, anche mentre un'altra
    scheda sta simulando la stagione.
 
-12. **Coppe europee** (Coppa dei Campioni, Coppa Europa, Coppa Conference, sul modello
+13. **Coppe europee** (Coppa dei Campioni, Coppa Europa, Coppa Conference, sul modello
    delle tre coppe UEFA): 36 squadre per coppa, qualificate in base al piazzamento della
    stagione precedente e al peso del campionato (Italia, Inghilterra, Spagna e Germania 5
    posti in Coppa dei Campioni...). Fase campionato con 8 avversari diversi da due fasce,
@@ -167,22 +202,22 @@ ESLint impedisce a `src/engine` di importare React, Zustand, idb, `ui/` o `store
    secca in campo neutro. Si gioca il martedì/mercoledì tra una giornata e l'altra: il
    pulsante diventa **Gioca coppa**. Premi di partecipazione, per vittoria/pareggio, per
    turno e quota ranking; le partite in casa portano incassi extra.
-13. **Ricavi**: i diritti TV del campionato si dividono come nei campionati reali (quota
+14. **Ricavi**: i diritti TV del campionato si dividono come nei campionati reali (quota
    uguale, quota per il piazzamento, quota per bacino d'utenza). Sponsor e budget della
    dirigenza tengono conto della coppa europea conquistata. A fine stagione il bilancio
    entra nello **storico**; con stipendi oltre il 90% dei ricavi arriva una multa di fair
    play finanziario. Puoi decidere quanta parte dei ricavi destinare agli stipendi.
-14. **Vivaio**: osservatori orientati per paese e ruolo (all'estero costa di più ma trovano
+15. **Vivaio**: osservatori orientati per paese e ruolo (all'estero costa di più ma trovano
    più potenziale), prestito dei giovani a club di categoria inferiore per farli giocare.
-15. **Allenamento**: intensità (recupero contro crescita e rischio infortuni), indirizzo
+16. **Allenamento**: intensità (recupero contro crescita e rischio infortuni), indirizzo
    (attacco, difesa, possesso, fisico, tattica) e intesa con i moduli, che cresce
    allenandoli e usandoli in partita.
-16. **Nazionali** (gestite dal computer): ranking, qualificazioni nelle soste, Mondiali,
+17. **Nazionali** (gestite dal computer): ranking, qualificazioni nelle soste, Mondiali,
    Europeo, Copa América e Coppa d'Africa. I convocati tornano stanchi e possono
    infortunarsi; durante la Coppa d'Africa i giocatori africani mancano per alcune giornate.
-17. **Storico trasferimenti** su ogni pagina giocatore, con presenze per competizione e
+18. **Storico trasferimenti** su ogni pagina giocatore, con presenze per competizione e
    presenze/gol in nazionale.
-18. **Posizioni**: ogni giocatore ha una posizione naturale tra dieci — portiere (POR),
+19. **Posizioni**: ogni giocatore ha una posizione naturale tra dieci — portiere (POR),
    terzino sinistro (TS), difensore centrale (DC), terzino destro (TD), centrocampista
    difensivo (CDC), centrocampista centrale (CC), centrocampista offensivo (COC), ala
    sinistra (AS), ala destra (AD), centravanti (ATT) — e fino a due posizioni alternative
@@ -256,8 +291,8 @@ le CPU fanno 25-35 affari a stagione e le casse restano in equilibrio.
 
 `playRound(state)` gioca la giornata successiva:
 
-1. ogni squadra sceglie la formazione (CPU: modulo e titolari automatici; utente: la sua,
-   con sostituzione automatica di infortunati e squalificati);
+1. l'allenatore di ogni squadra sceglie modulo, titolari e stile (esclusi infortunati e
+   squalificati);
 2. simula le partite, ciascuna con un RNG derivato da seed + id della partita (il risultato
    non dipende dall'ordine di simulazione);
 3. scala di una giornata infortuni e squalifiche precedenti;
@@ -330,6 +365,10 @@ Dopo una modifica lancia `npm test`: la riga `[match stats]` nel log mostra i va
       modulo, compatibilità fuori ruolo, tiri e assist per posizione, mercato per posizione
       (salvataggi precedenti convertiti: ogni rosa viene distribuita sulle posizioni in base
       agli attributi)
+- [x] Versione 0.7: allenatori con attributi, moduli e stili (adattati alla rosa) e
+      mercato degli allenatori; l'utente diventa direttore sportivo; coppe nazionali per
+      ogni paese; riepilogo di fine stagione; animazioni per i trofei; avanzamento fino
+      alla finestra di mercato (salvataggi precedenti convertiti: un allenatore per ogni club)
 
 Semplificazioni note: le coppe europee usano i 10 paesi del gioco, quindi vi partecipa
 gran parte delle squadre di prima divisione; Mondiali ed Europeo hanno 16 squadre;

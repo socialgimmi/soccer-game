@@ -12,8 +12,11 @@
  * first team, squads are completed and the new calendar is created.
  */
 
-import { autoTactics, repairTactics } from '../ai/lineup';
-import { CONTRACTS, FINANCE, GENERATION, INTL, MARKET, RETIREMENT, REVENUE, TRANSFERS, YOUTH } from '../config';
+import { coachGrowth, coachTactics, teamCoach } from '../coach/coach';
+import { coachesOffseason, coachesSeasonEnd, userCoachContractCheck } from '../coach/market';
+import { closeCups } from '../cup/cup';
+import { buildSeasonReview } from './review';
+import { COACH, CONTRACTS, FINANCE, GENERATION, INTL, MARKET, RETIREMENT, REVENUE, TRANSFERS, YOUTH } from '../config';
 import { closeEurope, EURO_BY_ID, euroPoints, qualifyEurope, stageReached, STAGE_LABEL } from '../europe/europe';
 import { pruneIntl, summerTournaments } from '../intl/intl';
 import { closeLeagueFinances, clubPayroll, cpuInvest, openSeasonFinances, rollLedgers, startSeasonFinances } from '../finance/finance';
@@ -140,14 +143,13 @@ function fixAllCpuSquads(state: GameState, rng: Rng): void {
   for (const team of state.teams) if (team.id !== state.meta.userTeamId) fixCpuSquad(state, team.id, rng);
 }
 
+/** Every coach picks his team for the next match with the current squad. */
 function refreshTactics(state: GameState): void {
-  for (const team of state.teams) {
-    const squad = squadOf(state, team.id);
-    const isUser = team.id === state.meta.userTeamId;
-    if (!isUser) team.tactics = autoTactics(squad, team.tactics.formation, true);
-    else if (team.tactics.autoLineup) team.tactics = autoTactics(squad, team.tactics.formation, false);
-    else team.tactics = repairTactics(team.tactics, squad);
-  }
+  for (const team of state.teams) team.tactics = coachTactics(state, team, squadOf(state, team.id));
+}
+
+function userTableChampion(tables: Tables, userComp: string, userId: number): boolean {
+  return tables.get(userComp)?.[0]?.teamId === userId;
 }
 
 /** A summer market day: CPU deals, offers and proposals for the user. */
@@ -210,9 +212,10 @@ export function finishSeason(state: GameState): SeasonReport {
 
   // 1. Final tables and awards of every competition; playoffs, playouts, promotions.
   const tables: Tables = new Map();
-  for (const c of state.competitions.filter((x) => x.season === S && x.type !== 'europe')) tables.set(c.id, computeStandings(state.teams, state.fixtures, c.id, S));
+  for (const c of state.competitions.filter((x) => x.season === S && x.type === 'league')) tables.set(c.id, computeStandings(state.teams, state.fixtures, c.id, S));
   const movements = resolveMovements(state, tables, rng);
   let userAwards: SeasonAwards | null = null;
+  const summaries: SeasonSummary[] = [];
   for (const [compId, table] of tables) {
     if (table.length === 0) continue;
     const leagueId = leagueOfCompetition(compId);
@@ -230,6 +233,7 @@ export function finishSeason(state: GameState): SeasonReport {
       playoffs: (movements.playoffs.get(leagueId) ?? []).filter((r) => r.ties.some((t) => inTable.has(t.homeId) || inTable.has(t.awayId))),
     };
     state.history.push(summary);
+    summaries.push(summary);
     if (compId === userComp) userAwards = awards;
     const league = LEAGUE_BY_ID[leagueId];
     if (league?.level === 1 || compId === userComp) {
@@ -257,12 +261,32 @@ export function finishSeason(state: GameState): SeasonReport {
 
   // European competitions: archive, champion's bonus, each club's season record.
   const euroClubs = new Set<number>();
-  for (const e of closeEurope(state, S, (compId) => {
+  const scorerOf = (compId: string) => {
     const top = topScorers(state, S, compId, 1)[0];
     return top ? { playerId: top.player.id, teamId: top.teamId, goals: top.totals.goals } : null;
-  })) {
+  };
+  const euroDone = closeEurope(state, S, scorerOf);
+  for (const e of euroDone) {
     const name = EURO_BY_ID[e.compId]?.name ?? e.compId;
     newsFor(state, 'award', `${state.teams[e.winnerId].name} vince la ${name} ${S}/${String(S + 1).slice(2)} (finale contro ${state.teams[e.runnerUpId].name})`, undefined, [e.winnerId, e.runnerUpId]);
+  }
+  // National cups.
+  const cupsDone = closeCups(state, S, scorerOf);
+  for (const c of cupsDone) {
+    newsFor(state, 'award', `${state.teams[c.winnerId].name} vince la ${c.name} ${S}/${String(S + 1).slice(2)} (finale contro ${state.teams[c.runnerUpId].name})`, undefined, [c.winnerId, c.runnerUpId]);
+  }
+  // Coaches: final positions, trophies, reputation.
+  const trophies = new Map<number, string[]>();
+  const addTrophy = (id: number, name: string) => trophies.set(id, [...(trophies.get(id) ?? []), name]);
+  for (const sm of summaries) addTrophy(sm.awards.championId, state.competitions.find((c) => c.id === sm.competitionId && c.season === S)?.name ?? sm.competitionId);
+  for (const c of cupsDone) addTrophy(c.winnerId, c.name);
+  for (const e of euroDone) addTrophy(e.winnerId, EURO_BY_ID[e.compId]?.name ?? e.compId);
+  coachesSeasonEnd(state, tables, trophies);
+  if (userTableChampion(tables, userComp, userId)) {
+    const name = state.competitions.find((c) => c.id === userComp && c.season === S)?.name ?? userComp;
+    if (!(state.celebrations ?? []).some((c) => c.season === S && c.kind === 'league')) {
+      state.celebrations = [...(state.celebrations ?? []), { id: (state.celebrations ?? []).reduce((m, c) => Math.max(m, c.id), 0) + 1, season: S, kind: 'league', name, teamId: userId }];
+    }
   }
   recordSeason(state, tables, euroClubs);
   const userEuro = state.teams[userId].record?.at(-1)?.euro;
@@ -278,6 +302,17 @@ export function finishSeason(state: GameState): SeasonReport {
     const expected = [...table].sort((a, b) => state.teams[b.teamId].reputation - state.teams[a.teamId].reputation).map((r) => r.teamId);
     closeLeagueFinances(state, table, expected);
   }
+  // End-of-season review (before the books are closed).
+  const userMoveTo = movements.moves.get(userId);
+  const userPosNow = (tables.get(userComp) ?? []).findIndex((r) => r.teamId === userId) + 1;
+  const outcome = userMoveTo
+    ? (LEAGUE_BY_ID[userMoveTo]?.level ?? 9) < (LEAGUE_BY_ID[state.teams[userId].leagueId]?.level ?? 9)
+      ? `Promozione in ${LEAGUE_BY_ID[userMoveTo].name}`
+      : `Retrocessione in ${LEAGUE_BY_ID[userMoveTo].name}`
+    : userPosNow === 1
+      ? 'Campione!'
+      : `${userPosNow}° posto`;
+  const review = buildSeasonReview(state, { summaries, cups: cupsDone, europe: euroDone, outcome });
   const userCash = state.teams[userId].finances;
   newsFor(state, 'finance', `Bilancio ${S}/${String(S + 1).slice(2)}: cassa a fine stagione ${Math.round(userCash.cash / 100_000) / 10} mln`, undefined, [userId]);
   const year = rollLedgers(state, euroClubs);
@@ -288,6 +323,7 @@ export function finishSeason(state: GameState): SeasonReport {
 
   // Summer tournament of the national teams (World Cup, European Championship, Copa América).
   summerTournaments(state);
+  review.intl = state.intl.tournaments.filter((t) => t.season === S).map((t) => ({ id: t.id, name: t.name, winnerId: t.winnerId, runnerUpId: t.runnerUpId }));
 
   // 4. Promotions and relegations take effect; loans end.
   applyMovements(state, movements);
@@ -303,7 +339,9 @@ export function finishSeason(state: GameState): SeasonReport {
   // 6. Development of first-team players and free agents (academy players train during the season).
   for (const p of activePlayers(state)) {
     if (p.squad === 'youth') continue;
-    const change = developPlayer(p, ageOf(p, season), rng);
+    const age = ageOf(p, season);
+    const growth = p.teamId !== null && age <= COACH.youthMaxAge ? coachGrowth(teamCoach(state, p.teamId)) : 1;
+    const change = developPlayer(p, age, rng, growth);
     if (p.teamId === userId && Math.abs(change) >= 3) {
       newsFor(state, 'progression', `${fullName(p)} ${change > 0 ? 'migliora' : 'peggiora'}: ${change > 0 ? '+' : ''}${change} (OVR ${playerOvr(p)})`, p, [userId]);
     }
@@ -348,6 +386,10 @@ export function finishSeason(state: GameState): SeasonReport {
     }
   }
 
+  // Coaches: ageing, retirements, contracts, sackings and the summer coach market.
+  coachesOffseason(state, rng);
+  state.celebrations = (state.celebrations ?? []).filter((c) => c.season >= S && !c.shown);
+
   // 9. Academies: contracts, new talents, CPU promotions and releases.
   extendAcademyContracts(state);
   const youth = academyIntake(state, rng);
@@ -377,7 +419,10 @@ export function finishSeason(state: GameState): SeasonReport {
   const euroOf = (id: number) => [...euroNext.entries()].find(([, ids]) => ids.includes(id))?.[0] ?? null;
   openSeasonFinances(state, rng, euroOf);
   const userNext = euroOf(userId);
-  if (userNext) newsFor(state, 'award', `Qualificazione europea: la tua squadra giocherà la ${EURO_BY_ID[userNext].name}`, undefined, [userId]);
+  if (userNext) {
+    newsFor(state, 'award', `Qualificazione europea: la tua squadra giocherà la ${EURO_BY_ID[userNext].name}`, undefined, [userId]);
+    review.user.outcome += ` · ${EURO_BY_ID[userNext].name} ${season}/${String(season + 1).slice(2)}`;
+  }
   cpuInvest(state);
   refreshValues(state);
   cpuListPlayers(state);
@@ -430,6 +475,7 @@ export function startSeason(state: GameState): void {
     transferPlayer(state, p, null, 0);
   }
   graduateUserAcademy(state);
+  userCoachContractCheck(state, rng);
   // The club completes the squad if it is too short.
   for (const role of ROLES) {
     while (squadOf(state, userId).filter((p) => p.role === role).length < Math.min(MIN_PER_ROLE[role], 2)) {

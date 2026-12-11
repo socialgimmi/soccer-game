@@ -41,8 +41,10 @@ export interface MatchSideInput {
   bench: Player[];
   /** Multiplier on in-match injury risk (training centre), default 1. */
   injuryFactor?: number;
-  /** Multipliers on the team units (formation familiarity, training focus), default 1. */
+  /** Multipliers on the team units (formation familiarity, training focus, coach), default 1. */
   boost?: UnitBoost;
+  /** Multiplier on cards (coach discipline), default 1. */
+  cardFactor?: number;
 }
 
 export interface UnitBoost {
@@ -80,6 +82,7 @@ export interface Units {
 interface Side {
   teamId: number;
   injuryFactor: number;
+  cardFactor: number;
   boost?: UnitBoost;
   formation: FormationId;
   isHome: boolean;
@@ -189,6 +192,7 @@ function buildSide(input: MatchSideInput, isHome: boolean, rng: Rng): Side {
   const side: Side = {
     teamId: input.teamId,
     injuryFactor: input.injuryFactor ?? 1,
+    cardFactor: input.cardFactor ?? 1,
     boost: input.boost,
     formation: input.formation,
     isHome,
@@ -361,7 +365,7 @@ export function simulateMatch(
   const cards = (side: Side) => {
     if (side.onPitch.length === 0) return;
     const perMinute = 1 / 93;
-    if (rng.chance(MATCH.yellowsPerTeam * perMinute)) {
+    if (rng.chance(MATCH.yellowsPerTeam * side.cardFactor * perMinute)) {
       const o = rng.weighted(side.onPitch, (x) => MATCH.cardWeight[x.role]);
       side.stats.yellowCards++;
       o.line.yellow++;
@@ -375,7 +379,7 @@ export function simulateMatch(
         push({ type: 'yellow', teamId: side.teamId, playerId: o.p.id });
       }
     }
-    if (side.onPitch.length > 0 && rng.chance(MATCH.redsPerTeam * perMinute)) {
+    if (side.onPitch.length > 0 && rng.chance(MATCH.redsPerTeam * side.cardFactor * perMinute)) {
       const o = rng.weighted(side.onPitch, (x) => MATCH.cardWeight[x.role]);
       o.line.red++;
       side.stats.redCards++;

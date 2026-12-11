@@ -25,3 +25,7 @@ export { teamPlayers, invalidateRoster } from './league/roster';
 export * from './europe/europe';
 export * from './intl/intl';
 export * from './training/training';
+export * from './coach/coach';
+export * from './coach/market';
+export * from './cup/cup';
+export * from './season/review';

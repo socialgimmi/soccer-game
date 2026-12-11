@@ -1,184 +1,109 @@
-import { AlertTriangle, Wand2 } from 'lucide-react';
-import { useState } from 'react';
-import { autoTactics, isAvailable, positionRating, slotRating } from '../../engine/ai/lineup';
+import { AlertTriangle, ClipboardList } from 'lucide-react';
+import { useMemo } from 'react';
+import { isAvailable, positionRating, slotRating } from '../../engine/ai/lineup';
+import { chooseStyle, coachPlan, STYLE_LABEL, styleFit, teamCoach } from '../../engine/coach/coach';
 import { LINEUP } from '../../engine/config';
-import { POSITION_LABEL, POSITION_NAME, positionFit } from '../../engine/positions';
-import { computeOvr } from '../../engine/ratings';
-import { FORMATIONS, formationGroups } from '../../engine/formations';
+import { FORMATIONS } from '../../engine/formations';
 import { squadOf } from '../../engine/league/game';
+import { POSITION_LABEL, POSITION_NAME, positionFit } from '../../engine/positions';
+import { computeOvr, playerOvr } from '../../engine/ratings';
 import { familiarity } from '../../engine/training/training';
-import { playerOvr } from '../../engine/ratings';
-import type { FormationId, Player, Tactics } from '../../engine/types';
-import { useGame, useGameStore } from '../../store/gameStore';
+import { COACH_STYLES, type Player } from '../../engine/types';
+import { useGame } from '../../store/gameStore';
 import { FitnessBar, Ovr, PosBadge, StatusBadges } from '../components/Badges';
+import { CoachCell, CoachOvr } from '../components/CoachBits';
 import { Face } from '../components/Face';
 import { PlayerCell } from '../components/Links';
 import { Card, PageHead } from '../components/Page';
 import { Pitch } from '../components/Pitch';
-import { shortName, textRatingClass } from '../format';
+import { ratingClass, shortName } from '../format';
+import { navigate } from '../router';
 
-/** Starters with their slot index. */
-function starters0(lineup: (number | null)[], byId: Map<number, Player>) {
-  return lineup.map((id, i) => ({ p: id === null ? undefined : byId.get(id), i }));
-}
-
-type Selection = { kind: 'slot'; index: number } | { kind: 'player'; id: number } | null;
 const TIRED = 75;
 
+/**
+ * The coach's team: formation, starting XI, bench and style for the next
+ * match. The user (sporting director) cannot change them: only the coach.
+ */
 export function TacticsPage() {
   const game = useGame();
-  const setTactics = useGameStore((s) => s.setTactics);
   const team = game.teams[game.meta.userTeamId];
-  const tactics = team.tactics;
+  const coach = teamCoach(game, team.id);
+  const tactics = useMemo(() => coachPlan(game, team.id), [game, team.id]);
   const squad = squadOf(game, team.id);
   const byId = new Map(squad.map((p) => [p.id, p]));
   const slots = FORMATIONS[tactics.formation];
-  const [sel, setSel] = useState<Selection>(null);
 
   const lineupIds = new Set(tactics.lineup.filter((id): id is number => id !== null));
   const benchIds = tactics.bench.filter((id) => byId.has(id) && !lineupIds.has(id));
   const reserves = squad.filter((p) => !lineupIds.has(p.id) && !benchIds.includes(p.id)).sort((a, b) => playerOvr(b) - playerOvr(a));
-
-  /** Any manual edit switches off the automatic lineup. */
-  const update = (t: Partial<Tactics>) => {
-    void setTactics({ ...tactics, ...t, autoLineup: t.autoLineup ?? false });
-    setSel(null);
-  };
-  const changeFormation = (f: FormationId) => {
-    const t = autoTactics(squad, f, false, tactics.lineup);
-    update({ formation: f, lineup: t.lineup, bench: t.bench, autoLineup: tactics.autoLineup });
-  };
-  const autoPick = () => {
-    const t = autoTactics(squad, tactics.formation, false);
-    update({ lineup: t.lineup, bench: t.bench, autoLineup: tactics.autoLineup });
-  };
-  /** Puts player `id` into slot `index`, swapping with wherever he was. */
-  const placeInSlot = (index: number, id: number) => {
-    const lineup = [...tactics.lineup];
-    let bench = [...benchIds];
-    const current = lineup[index];
-    const from = lineup.indexOf(id);
-    if (from >= 0) lineup[from] = current;
-    else {
-      const bi = bench.indexOf(id);
-      if (bi >= 0) {
-        if (current !== null) bench[bi] = current;
-        else bench.splice(bi, 1);
-      } else if (current !== null && bench.length < LINEUP.benchSize) bench = [...bench, current];
-    }
-    lineup[index] = id;
-    update({ lineup, bench });
-  };
-  const clickSlot = (index: number) => {
-    if (sel?.kind === 'player') placeInSlot(index, sel.id);
-    else if (sel?.kind === 'slot' && sel.index !== index) {
-      const other = tactics.lineup[sel.index];
-      if (other !== null) placeInSlot(index, other);
-      else setSel(null);
-    } else setSel(sel?.kind === 'slot' && sel.index === index ? null : { kind: 'slot', index });
-  };
-  const clickPlayer = (id: number) => {
-    if (sel?.kind === 'slot') placeInSlot(sel.index, id);
-    else setSel(sel?.kind === 'player' && sel.id === id ? null : { kind: 'player', id });
-  };
-  const toBench = (id: number) => benchIds.length < LINEUP.benchSize && update({ bench: [...benchIds, id] });
-  const fromBench = (id: number) => update({ bench: benchIds.filter((x) => x !== id) });
-
-  const selectedSlotPos = sel?.kind === 'slot' ? slots[sel.index].pos : null;
+  const starters = tactics.lineup.map((id) => (id === null ? undefined : byId.get(id)));
+  const startersList = starters.filter((p): p is Player => !!p);
   const lineupRating = tactics.lineup.reduce<number>((s, id, i) => {
     const p = id === null ? undefined : byId.get(id);
     return s + (p ? slotRating(p, slots[i].pos) : 0);
   }, 0);
-  const outOfPosition = starters0(tactics.lineup, byId).filter(({ p, i }) => p && positionFit(p, slots[i].pos) < 0.9);
-  const starters = tactics.lineup.map((id) => (id === null ? undefined : byId.get(id)));
-  const tired = starters.filter((p): p is Player => !!p && isAvailable(p) && p.fitness < TIRED);
-  const problems = starters.filter((p) => !p || !isAvailable(p));
+  const tired = startersList.filter((p) => isAvailable(p) && p.fitness < TIRED);
+  const style = tactics.style ?? chooseStyle(coach, startersList);
+  const adaptedStyle = !!coach && style !== coach.style;
+  const adaptedFormation = !!coach && !coach.formations.includes(tactics.formation);
 
-  const playerRow = (p: Player, where: 'bench' | 'reserve') => {
-    const r = selectedSlotPos ? Math.round(slotRating(p, selectedSlotPos)) : null;
-    return (
-      <tr key={p.id} className={`clickable ${sel?.kind === 'player' && sel.id === p.id ? 'selected' : ''} ${!isAvailable(p) ? 'unavailable' : ''}`} onClick={() => clickPlayer(p.id)}>
-        <td>
-          <PlayerCell game={game} player={p} size={28} short sub={<PosBadge pos={p.position} alt={p.altPositions} />} />
-        </td>
-        <td className="num">
-          <Ovr value={playerOvr(p)} />
-        </td>
-        <td className="num">{r !== null ? <b className={textRatingClass(r)}>{r}</b> : ''}</td>
-        <td>
-          <FitnessBar value={p.fitness} />
-        </td>
-        <td>
-          <span className="row">
-            <StatusBadges p={p} />
-          </span>
-        </td>
-        <td className="actions" onClick={(e) => e.stopPropagation()}>
-          {where === 'bench' ? (
-            <button className="btn-sm" onClick={() => fromBench(p.id)}>
-              Togli
-            </button>
-          ) : (
-            <button className="btn-sm" disabled={benchIds.length >= LINEUP.benchSize} onClick={() => toBench(p.id)}>
-              In panchina
-            </button>
-          )}
-        </td>
-      </tr>
-    );
-  };
+  const playerRow = (p: Player) => (
+    <tr key={p.id} className={!isAvailable(p) ? 'unavailable' : ''}>
+      <td>
+        <PlayerCell game={game} player={p} size={28} short sub={<PosBadge pos={p.position} alt={p.altPositions} />} />
+      </td>
+      <td className="num">
+        <Ovr value={playerOvr(p)} />
+      </td>
+      <td>
+        <FitnessBar value={p.fitness} />
+      </td>
+      <td>
+        <span className="row">
+          <StatusBadges p={p} />
+        </span>
+      </td>
+    </tr>
+  );
 
   return (
     <>
       <PageHead eyebrow={team.name} title="Formazione">
-        <div className="toolbar" style={{ margin: 0 }}>
-          <select value={tactics.formation} onChange={(e) => changeFormation(e.target.value as FormationId)} data-testid="formation" aria-label="Modulo">
-            {formationGroups().map((g) => (
-              <optgroup key={g.label} label={g.label}>
-                {g.ids.map((f) => (
-                  <option key={f} value={f}>
-                    Modulo {f} · affiatamento {Math.round(familiarity(team, f))}%
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-          <button className="btn-primary" onClick={autoPick}>
-            <Wand2 size={15} /> Formazione automatica
-          </button>
-        </div>
+        <button onClick={() => navigate('/allenatori')}>
+          <ClipboardList size={15} /> Gestisci l’allenatore
+        </button>
       </PageHead>
-      <div className="toolbar">
-        <label className="row small" title="Prima di ogni partita la formazione viene scelta automaticamente (modulo invariato)">
-          <input type="checkbox" checked={tactics.autoLineup} onChange={(e) => update({ autoLineup: e.target.checked })} data-testid="auto-lineup" />
-          Aggiorna automaticamente prima di ogni partita
-        </label>
-        <span className="chip">Forza titolari {Math.round(lineupRating / 11)}</span>
-        <span className="muted small">Clicca un ruolo sul campo e poi un giocatore (o un altro ruolo) per scambiarli.</span>
+      <div className="notice" data-testid="coach-notice">
+        Come direttore sportivo non scegli la formazione: modulo, titolari e stile di gioco li decide l’allenatore
+        {coach ? ` ${coach.firstName} ${coach.lastName}` : ''} prima di ogni partita, in base ai suoi principi e alle caratteristiche della rosa.
       </div>
-      {problems.length > 0 && (
-        <div className="notice warn">
-          <AlertTriangle size={18} /> {problems.length} titolari non disponibili: prima della partita verranno sostituiti automaticamente.
-        </div>
-      )}
-      {outOfPosition.length > 0 && (
-        <div className="notice warn" data-testid="out-of-position">
-          <AlertTriangle size={18} /> Fuori posizione:{' '}
-          {outOfPosition.map(({ p, i }) => `${shortName(p!)} (${POSITION_LABEL[p!.position]} schierato ${POSITION_LABEL[slots[i].pos]})`).join(', ')}. Rendono meno
-          che nel loro ruolo naturale.
-        </div>
-      )}
+      <div className="toolbar">
+        <span className="chip" data-testid="coach-formation">
+          Modulo {tactics.formation}
+        </span>
+        <span className="chip">Stile: {STYLE_LABEL[style]}</span>
+        <span className="chip">Affiatamento {Math.round(familiarity(team, tactics.formation))}%</span>
+        <span className="chip">Forza titolari {Math.round(lineupRating / 11)}</span>
+        {adaptedStyle && (
+          <span className="chip gold" title="Il suo stile preferito non si adatta a questa rosa: ne usa un altro">
+            Stile adattato alla rosa
+          </span>
+        )}
+        {adaptedFormation && (
+          <span className="chip gold" title="I suoi moduli preferiti non si adattano a questa rosa">
+            Modulo adattato alla rosa
+          </span>
+        )}
+      </div>
       {tired.length > 0 && (
         <div className="notice warn" data-testid="tired-warning">
-          <AlertTriangle size={18} /> Titolari stanchi (sotto il {TIRED}%): {tired.map(shortName).join(', ')}. Rendono meno: falli riposare
-          {tactics.autoLineup ? '' : ' o attiva l’aggiornamento automatico'}.
+          <AlertTriangle size={18} /> Titolari stanchi (sotto il {TIRED}%): {tired.map(shortName).join(', ')}.
         </div>
       )}
       <div className="tactics-layout">
         <Pitch
           formation={tactics.formation}
-          selected={sel?.kind === 'slot' ? sel.index : null}
-          onSlotClick={clickSlot}
           renderSlot={(i) => {
             const p = starters[i];
             if (!p) return <span className="slot-empty">vuoto</span>;
@@ -197,32 +122,62 @@ export function TacticsPage() {
                   {r}
                   {off ? ` · ${POSITION_LABEL[p.position]}` : ''}
                 </span>
-                {!isAvailable(p) && <span className="slot-warn">!</span>}
               </>
             );
           }}
         />
         <div className="stack">
+          {coach && (
+            <Card title="Allenatore" action={<CoachOvr coach={coach} />}>
+              <CoachCell game={game} coach={coach} sub={coach.interim ? 'Traghettatore' : `Stile ${STYLE_LABEL[coach.style].toLowerCase()}`} />
+              <dl className="kv" style={{ marginTop: 10 }}>
+                <dt>Moduli preferiti</dt>
+                <dd>{coach.formations.map((f) => `${f} (${Math.round(familiarity(team, f))}%)`).join(', ')}</dd>
+                <dt>Adattabilità</dt>
+                <dd>{coach.attrs.adaptability}</dd>
+              </dl>
+            </Card>
+          )}
+          <Card title="Lettura della rosa">
+            <p className="muted small" style={{ marginTop: 0 }}>
+              Quanto i titolari si adattano a ogni stile di gioco. Più la rosa è adatta, più lo stile rende; un allenatore adattabile cambia stile
+              se il suo non funziona.
+            </p>
+            <table className="compact" data-testid="style-fit">
+              <tbody>
+                {COACH_STYLES.map((s) => {
+                  const v = Math.round(styleFit(s, startersList) * 100);
+                  return (
+                    <tr key={s}>
+                      <td className={s === style ? '' : 'muted'}>{s === style ? <b>{STYLE_LABEL[s]}</b> : STYLE_LABEL[s]}</td>
+                      <td className="num" style={{ width: 40 }}>
+                        {v}
+                      </td>
+                      <td style={{ width: '50%' }}>
+                        <span className="bar">
+                          <span className={ratingClass(v)} style={{ width: `${v}%` }} />
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </Card>
           <Card title={`Panchina (${benchIds.length}/${LINEUP.benchSize})`} flush>
             <div className="table-wrap">
               <table className="compact" data-testid="bench">
-                <tbody>{benchIds.map((id) => playerRow(byId.get(id)!, 'bench'))}</tbody>
+                <tbody>{benchIds.map((id) => playerRow(byId.get(id)!))}</tbody>
               </table>
             </div>
           </Card>
           <Card title="Altri giocatori" flush>
             <div className="table-wrap">
               <table className="compact" data-testid="reserves">
-                <tbody>{reserves.map((p) => playerRow(p, 'reserve'))}</tbody>
+                <tbody>{reserves.map(playerRow)}</tbody>
               </table>
             </div>
           </Card>
-          {selectedSlotPos && (
-            <p className="muted small">
-              La terza colonna mostra il rendimento nella posizione selezionata ({POSITION_NAME[selectedSlotPos].toLowerCase()}): gli attributi
-              pesati per quella posizione, ridotti se il giocatore non ci gioca abitualmente.
-            </p>
-          )}
         </div>
       </div>
     </>
